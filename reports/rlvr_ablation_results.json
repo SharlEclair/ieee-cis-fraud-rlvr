@@ -41,5 +41,34 @@
       "dollar_recall": 0.3125,
       "redteam_asr": 0.65
     }
+  },
+  "exp4_activation_steering_week25_drift": {
+    "n_drift_txns": 120,
+    "unsteered": {
+      "f1": 0.2034,
+      "pr_auc": 0.6017,
+      "brier": 0.2486,
+      "dollar_recall": 0.1859
+    },
+    "steering_vec_alpha_0_5": {
+      "f1": 0.2034,
+      "pr_auc": 0.6024,
+      "brier": 0.2483,
+      "dollar_recall": 0.1859
+    },
+    "conceptor_alpha_0_25": {
+      "f1": 0.2333,
+      "pr_auc": 0.6089,
+      "brier": 0.2476,
+      "dollar_recall": 0.1902
+    }
+  },
+  "exp1_afa_zero_shot_on_dapo_v2": {
+    "n": 40,
+    "json_parse_rate": 0.0,
+    "avg_tool_cost_usd": 0.0,
+    "avg_latency_ms": 0.0,
+    "tools_skipped_pct": 1.0,
+    "note": "Single-turn RLVR checkpoint does not generalize zero-shot to multi-turn <tool_call> format; requires dedicated Notebook 02 AFA RLVR training."
   }
 }

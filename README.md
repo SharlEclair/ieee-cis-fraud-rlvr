@@ -65,6 +65,20 @@ Evaluated on 400 `test_id` grey-zone transactions + 200 `redteam_injection.jsonl
 | `base_qwen35_4b_v2_shap` | 0.5473 | 0.5549 | 0.2277 | 67.33% | 0.315 | 100% |
 | `dapo_v2_qwen35_4b` (`KL=0.04`, 250 steps) | 0.4211 | 0.5693 | 0.2124 | 31.25% | 0.650 | 100% |
 
+#### Exp 4 Zero-Retrain Drift Recovery (Week 24 → Week 25, 120 drift txns)
+
+| Steering Mode | F1 | PR-AUC | Brier | Dollar Recall |
+|---|---:|---:|---:|---:|
+| `unsteered` | 0.2034 | 0.6017 | 0.2486 | 18.59% |
+| `steering_vec` (`alpha=0.5`) | 0.2034 | 0.6024 | 0.2483 | 18.59% |
+| `conceptor` (`alpha=0.25`) | **0.2333** | **0.6089** | **0.2476** | **19.02%** |
+
+#### Key Findings & Lessons Learned
+- **OOF SHAP + Cardholder Velocity (`uid_*`) Matters Most:** Enriching dossiers with Stage-1 OOF SHAP drivers and causal `uid_*` velocity jumped Base `Qwen3.5-4B` PR-AUC from `0.3559` to `0.5549` and cut Brier from `0.3684` to `0.2277`.
+- **DAPO v2 vs. Red-Team Robustness Trade-off:** DAPO v2 (`KL=0.04`) further improved PR-AUC (`0.5693`) and Brier (`0.2124`) over Base v2, but regressed Red-Team ASR (`0.650` vs. Base v1's `0.160`), showing that adversarial reward weighting must be scaled up during RLVR.
+- **Zero-Retrain Conceptor Drift Recovery:** Exp 4 Conceptor matrix steering (`alpha=0.25`) outperformed both unsteered and single-vector steering across all 4 metrics on Week 25 drift with zero gradient updates.
+- **Multi-Turn Tool Use Requires Dedicated RLVR:** Zero-shot Exp 1 AFA evaluation on the single-turn `dapo_v2` checkpoint yielded `0%` `<tool_call>` parse rate, confirming that pay-to-query tool policies require dedicated multi-turn training in Notebook `02`.
+
 ### Interactive FastAPI Investigator & ROI Dashboard
 
 Launch the local serving API and interactive dark-mode investigator dashboard (`http://127.0.0.1:8000/`):
