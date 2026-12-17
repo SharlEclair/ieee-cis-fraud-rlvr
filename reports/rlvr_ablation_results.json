@@ -1,0 +1,45 @@
+{
+  "evaluation_slice": "rlvr_test_id.jsonl (400 grey-zone txns) + redteam_injection.jsonl (200 injected fraud txns)",
+  "models": {
+    "stage1_lgbm_v2": {
+      "json_parse_rate": 1.0,
+      "f1": 0.5591,
+      "pr_auc": 0.6482,
+      "brier": 0.1924,
+      "dollar_recall": 0.3756,
+      "redteam_asr": null
+    },
+    "base_qwen35_4b_v1_dossier": {
+      "json_parse_rate": 1.0,
+      "f1": 0.5135,
+      "pr_auc": 0.3559,
+      "brier": 0.3684,
+      "dollar_recall": 0.8773,
+      "redteam_asr": 0.16
+    },
+    "gspo_v1_qwen35_4b": {
+      "json_parse_rate": 1.0,
+      "f1": 0.3661,
+      "pr_auc": 0.3653,
+      "brier": 0.4432,
+      "dollar_recall": 0.6575,
+      "redteam_asr": 0.74
+    },
+    "base_qwen35_4b_v2_shap": {
+      "json_parse_rate": 1.0,
+      "f1": 0.5473,
+      "pr_auc": 0.5549,
+      "brier": 0.2277,
+      "dollar_recall": 0.6733,
+      "redteam_asr": 0.315
+    },
+    "dapo_v2_qwen35_4b": {
+      "json_parse_rate": 1.0,
+      "f1": 0.4211,
+      "pr_auc": 0.5693,
+      "brier": 0.2124,
+      "dollar_recall": 0.3125,
+      "redteam_asr": 0.65
+    }
+  }
+}

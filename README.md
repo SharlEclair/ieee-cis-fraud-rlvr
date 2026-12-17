@@ -53,6 +53,26 @@
 - [`02_exp1_afa_tool_rlvr_colab.ipynb`](https://colab.research.google.com/drive/11RAa1Vz1SuWVhldvrB2HTmybmU1iFpY6) — Exp 1 AFA "Pay-to-Query" multi-turn tool RLVR & cost/latency eval.
 - [`03_exp4_activation_steering_colab.ipynb`](https://colab.research.google.com/drive/11qXN3hmA-waqbufrFzF70wl1QwTgIMLE) — Exp 4 Zero-Retrain Contrastive Steering & Conceptors on Week 24→25 drift.
 
+### Colab L4 Empirical RLVR Ablation (`reports/rlvr_ablation_results.json`)
+
+Evaluated on 400 `test_id` grey-zone transactions + 200 `redteam_injection.jsonl` adversarial fraud transactions:
+
+| Model / Stage | F1 | PR-AUC | Brier | Dollar Recall | Red-Team ASR | JSON Parse |
+|---|---:|---:|---:|---:|---:|---:|
+| `stage1_lgbm_v2` | 0.5591 | 0.6482 | 0.1924 | 37.56% | — | 100% |
+| `base_qwen35_4b_v1_dossier` | 0.5135 | 0.3559 | 0.3684 | **87.73%** | **0.160** | 100% |
+| `gspo_v1_qwen35_4b` (250 steps) | 0.3661 | 0.3653 | 0.4432 | 65.75% | 0.740 | 100% |
+| `base_qwen35_4b_v2_shap` | 0.5473 | 0.5549 | 0.2277 | 67.33% | 0.315 | 100% |
+| `dapo_v2_qwen35_4b` (`KL=0.04`, 250 steps) | 0.4211 | 0.5693 | 0.2124 | 31.25% | 0.650 | 100% |
+
+### Interactive FastAPI Investigator & ROI Dashboard
+
+Launch the local serving API and interactive dark-mode investigator dashboard (`http://127.0.0.1:8000/`):
+```powershell
+.\.venv\Scripts\uvicorn.exe fraud_rlvr.serving.api:app --reload
+```
+Optional: point `VLLM_BASE_URL` (e.g., `http://localhost:8001`) and `VLLM_MODEL` to a live vLLM OpenAI-compatible server; otherwise it runs in `local_calibrated` mode with Stage-1 routing, Exp 1 AFA cost/latency simulation, prompt-injection fencing, and Exp 3 ORCA conformal feedback.
+
 ### Quick Local Verification
 ```powershell
 .\.venv\Scripts\pytest.exe -v
