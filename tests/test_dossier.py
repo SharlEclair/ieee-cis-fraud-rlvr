@@ -42,11 +42,20 @@ def _sample_row(**overrides) -> dict:
 
 
 def test_full_dossier_includes_velocity_identity_and_stays_concise() -> None:
-    dossier = serialize_full_dossier(_sample_row(), stage1_prob=0.58)
+    row = _sample_row(
+        uid_tx_count_past=3,
+        uid_amt_mean_past=60.0,
+        amt_to_uid_mean_ratio=4.15,
+        uid_secs_since_prev=90.0,
+    )
+    drivers = {"risk_up": ["V258=+0.65", "C1=+0.41"], "risk_down": ["D15=-0.22"]}
+    dossier = serialize_full_dossier(row, stage1_prob=0.58, shap_drivers=drivers)
     assert len(dossier) < 2200
     assert "249.50" in dossier
     assert "0.580" in dossier
-    assert "card1_tx_count_past=5" in dossier
+    assert "uid_tx_count_past=3" in dossier
+    assert "Stage1_RiskDrivers_Up" in dossier
+    assert "V258=+0.65" in dossier
     assert "SM-G998B" in dossier
     assert "<untrusted_metadata>" in dossier
 

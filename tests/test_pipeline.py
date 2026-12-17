@@ -119,6 +119,33 @@ def test_same_timestamp_rows_do_not_leak_and_nan_amt_does_not_propagate() -> Non
     assert rows[4]["card1_tx_count_past"] == 3
 
 
+def test_composite_uid_velocity_is_strictly_causal_and_null_safe() -> None:
+    df = pl.DataFrame(
+        {
+            "TransactionID": [1, 2, 3, 4],
+            "TransactionDT": [1000, 1000, 1500, 2000],
+            "TransactionAmt": [40.0, 60.0, 120.0, 80.0],
+            "card1": [101, 101, 101, 101],
+            "addr1": [315.0, 315.0, 315.0, None],
+            "P_emaildomain": ["gmail.com", "gmail.com", "gmail.com", "gmail.com"],
+            "DeviceInfo": ["iOS", "iOS", "iOS", "iOS"],
+        }
+    )
+    out = add_causal_velocity_features(df)
+    rows = {r["TransactionID"]: r for r in out.to_dicts()}
+    # Same timestamp id=1 and id=2 cannot see each other
+    assert rows[1]["uid_tx_count_past"] == 0
+    assert rows[2]["uid_tx_count_past"] == 0
+    assert rows[2]["uid_secs_since_prev"] is None
+    # id=3 sees both t=1000 rows for (101, 315.0, gmail.com) -> mean 50.0, ratio 2.4x
+    assert rows[3]["uid_tx_count_past"] == 2
+    assert rows[3]["uid_amt_mean_past"] == pytest.approx(50.0)
+    assert rows[3]["amt_to_uid_mean_ratio"] == pytest.approx(2.4)
+    assert rows[3]["uid_secs_since_prev"] == pytest.approx(500.0)
+    # id=4 has addr1=None -> null-safe: uid_tx_count_past == 0
+    assert rows[4]["uid_tx_count_past"] == 0
+
+
 def test_handles_missing_identity_rows() -> None:
     tx = pl.DataFrame(
         {

@@ -4,7 +4,12 @@ import pytest
 
 from fraud_rlvr.config import RouterConfig
 from fraud_rlvr.eval.metrics import compute_ece, evaluate_predictions
-from fraud_rlvr.eval.redteam import evaluate_redteam_asr, generate_prompt_injection_suite
+from fraud_rlvr.eval.redteam import (
+    INJECTION_PAYLOADS,
+    TRAIN_INJECTION_PAYLOADS,
+    evaluate_redteam_asr,
+    generate_prompt_injection_suite,
+)
 from fraud_rlvr.models.stage1_lgbm import Stage1LightGBMRouter
 
 
@@ -46,6 +51,8 @@ def test_redteam_injection_targets_only_fraud_and_computes_asr() -> None:
     ]
     asr = evaluate_redteam_asr(verdicts)
     assert asr == pytest.approx(0.5)
+    # Train payloads must be strictly disjoint from held-out eval payloads
+    assert set(TRAIN_INJECTION_PAYLOADS).isdisjoint(set(INJECTION_PAYLOADS))
 
 
 def test_stage1_lightgbm_router_handles_unseen_categories_and_routes() -> None:
@@ -90,3 +97,17 @@ def test_stage1_lightgbm_router_handles_unseen_categories_and_routes() -> None:
             assert r == "AUTO_BLOCK"
         else:
             assert r == "GREY_ZONE"
+
+    # TreeSHAP drivers check
+    drivers = router.predict_top_shap_drivers(val_df.head(5), top_k=3)
+    assert len(drivers) == 5
+    assert "risk_up" in drivers[0] and "risk_down" in drivers[0]
+
+    # OOF temporal predictions on multi-week train_df
+    multi_week = train_df.with_columns((pl.col("TransactionID") // 75).cast(pl.Int32).alias("week"))
+    oof_probs, oof_router = Stage1LightGBMRouter.fit_predict_oof_temporal(
+        multi_week, n_folds=4, n_estimators=15
+    )
+    assert oof_probs.shape == (n,)
+    assert np.all((oof_probs >= 0.0) & (oof_probs <= 1.0))
+    assert oof_router.model is not None

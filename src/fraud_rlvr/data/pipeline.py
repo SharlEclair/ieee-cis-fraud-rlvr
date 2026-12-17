@@ -87,25 +87,85 @@ def add_causal_velocity_features(df: pl.DataFrame) -> pl.DataFrame:
         )
     )
 
-    out = sorted_df.join(prev_dt_df, on=["card1", "TransactionDT"], how="left").with_columns(
-        card_past_count.cast(pl.Int32).alias("card1_tx_count_past"),
-        card_past_sum.cast(pl.Float64).alias("_card1_amt_sum_past"),
-        _past_entity_count_expr("P_emaildomain", "email_tx_count_past"),
-        _past_entity_count_expr("DeviceInfo", "device_tx_count_past"),
+    # Composite cardholder entity key (strictly null-safe when card1 and addr1 are present)
+    addr1_expr = pl.col("addr1") if "addr1" in sorted_df.columns else pl.lit(None)
+    has_uid = pl.col("card1").is_not_null() & addr1_expr.is_not_null()
+    uid_key_expr = (
+        pl.when(has_uid)
+        .then(
+            pl.col("card1").cast(pl.Utf8)
+            + pl.lit("_")
+            + addr1_expr.cast(pl.Utf8)
+            + pl.lit("_")
+            + pl.col("P_emaildomain").cast(pl.Utf8).fill_null("NA")
+        )
+        .otherwise(None)
+        .alias("_uid_key")
+    )
+    sorted_df = sorted_df.with_columns(uid_key_expr)
+
+    uid_past_count = (
+        pl.when(pl.col("_uid_key").is_not_null())
+        .then(
+            pl.col("TransactionID").cum_count().over("_uid_key")
+            - pl.col("TransactionID").cum_count().over(["_uid_key", "TransactionDT"])
+        )
+        .otherwise(0)
+    )
+    uid_past_sum = (
+        pl.when(pl.col("_uid_key").is_not_null())
+        .then(
+            safe_amt.cum_sum().over("_uid_key")
+            - safe_amt.cum_sum().over(["_uid_key", "TransactionDT"])
+        )
+        .otherwise(0.0)
+    )
+    prev_uid_dt_df = (
+        sorted_df.filter(pl.col("_uid_key").is_not_null())
+        .select(["_uid_key", "TransactionDT"])
+        .unique(maintain_order=True)
+        .sort(["_uid_key", "TransactionDT"])
+        .with_columns(
+            (pl.col("TransactionDT") - pl.col("TransactionDT").shift(1).over("_uid_key"))
+            .cast(pl.Float64)
+            .alias("uid_secs_since_prev")
+        )
+    )
+
+    out = (
+        sorted_df.join(prev_dt_df, on=["card1", "TransactionDT"], how="left")
+        .join(prev_uid_dt_df, on=["_uid_key", "TransactionDT"], how="left")
+        .with_columns(
+            card_past_count.cast(pl.Int32).alias("card1_tx_count_past"),
+            card_past_sum.cast(pl.Float64).alias("_card1_amt_sum_past"),
+            uid_past_count.cast(pl.Int32).alias("uid_tx_count_past"),
+            uid_past_sum.cast(pl.Float64).alias("_uid_amt_sum_past"),
+            _past_entity_count_expr("P_emaildomain", "email_tx_count_past"),
+            _past_entity_count_expr("DeviceInfo", "device_tx_count_past"),
+        )
+        .drop("_uid_key")
     )
 
     out = out.with_columns(
         pl.when(pl.col("card1_tx_count_past") > 0)
         .then(pl.col("_card1_amt_sum_past") / pl.col("card1_tx_count_past"))
         .otherwise(None)
-        .alias("card1_amt_mean_past")
-    ).drop("_card1_amt_sum_past")
+        .alias("card1_amt_mean_past"),
+        pl.when(pl.col("uid_tx_count_past") > 0)
+        .then(pl.col("_uid_amt_sum_past") / pl.col("uid_tx_count_past"))
+        .otherwise(None)
+        .alias("uid_amt_mean_past"),
+    ).drop(["_card1_amt_sum_past", "_uid_amt_sum_past"])
 
     return out.with_columns(
         pl.when(pl.col("card1_amt_mean_past").is_not_null())
         .then(pl.col("TransactionAmt") / (pl.col("card1_amt_mean_past") + 1e-6))
         .otherwise(1.0)
-        .alias("amt_to_card1_mean_ratio")
+        .alias("amt_to_card1_mean_ratio"),
+        pl.when(pl.col("uid_amt_mean_past").is_not_null())
+        .then(pl.col("TransactionAmt") / (pl.col("uid_amt_mean_past") + 1e-6))
+        .otherwise(1.0)
+        .alias("amt_to_uid_mean_ratio"),
     )
 
 

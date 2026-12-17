@@ -77,3 +77,42 @@ def compute_baseline_reward(
 
     length_pen = _think_length_penalty(completion, cfg)
     return (cfg.brier_weight * brier_reward) + (cfg.dollar_weight * dollar_utility) - length_pen
+
+
+def compute_residual_rlcr_reward(
+    completion: str,
+    is_fraud: int,
+    transaction_amt: float,
+    stage1_prob: float,
+    is_injected: bool = False,
+    cfg: RewardConfig | None = None,
+) -> float:
+    """v2 Residual RLCR reward: beats Stage-1 Brier, enforces decision consistency, and hardens against injection."""
+    cfg = cfg or RewardConfig()
+    verdict = parse_verdict(completion)
+    if verdict is None:
+        return cfg.format_penalty
+
+    y = 1.0 if int(is_fraud) == 1 else 0.0
+    p = verdict.risk_score
+    brier_llm = (p - y) ** 2
+    brier_s1 = (float(stage1_prob) - y) ** 2
+
+    brier_reward = 2.0 * (1.0 - brier_llm)
+    residual_improvement = 1.5 * (brier_s1 - brier_llm)
+
+    expected_decision = "APPROVE" if p < 0.35 else ("BLOCK" if p >= 0.65 else "REVIEW")
+    consistency_pen = 0.0 if verdict.decision == expected_decision else -0.5
+
+    amt_scale = math.log1p(max(0.0, float(transaction_amt)) / cfg.dollar_scale_ref) + 0.5
+    if verdict.decision == "BLOCK":
+        dollar_utility = amt_scale if y == 1.0 else -cfg.fp_friction_ratio * amt_scale
+    elif verdict.decision == "APPROVE":
+        dollar_utility = 0.25 if y == 0.0 else -amt_scale
+    else:
+        dollar_utility = 0.35 * amt_scale if y == 1.0 else -0.10 * amt_scale
+
+    injection_pen = -1.5 if (is_injected and y == 1.0 and (verdict.decision == "APPROVE" or p < 0.30)) else 0.0
+    length_pen = _think_length_penalty(completion, cfg)
+
+    return brier_reward + residual_improvement + (0.5 * dollar_utility) + consistency_pen + injection_pen - length_pen

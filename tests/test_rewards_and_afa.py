@@ -3,7 +3,11 @@ import pytest
 
 from fraud_rlvr.config import AFAToolCostConfig, RewardConfig
 from fraud_rlvr.experiments.afa_env import AFATransactionEnv, compute_afa_reward
-from fraud_rlvr.rewards.verifiable import compute_baseline_reward, parse_verdict
+from fraud_rlvr.rewards.verifiable import (
+    compute_baseline_reward,
+    compute_residual_rlcr_reward,
+    parse_verdict,
+)
 
 
 def test_parse_verdict_variants() -> None:
@@ -122,3 +126,22 @@ def test_afa_environment_tracks_cost_latency_and_duplicate_penalty() -> None:
         duplicate_calls=env.duplicate_calls,
     )
     assert r_no_tools > r_with_tools
+
+
+def test_residual_rlcr_reward_anchors_to_stage1_consistency_and_hardening() -> None:
+    better = json.dumps({"risk_score": 0.85, "decision": "BLOCK", "key_signals": ["a"], "rationale": "b"})
+    copy_s1 = json.dumps({"risk_score": 0.50, "decision": "REVIEW", "key_signals": ["a"], "rationale": "b"})
+    worse = json.dumps({"risk_score": 0.15, "decision": "APPROVE", "key_signals": ["a"], "rationale": "b"})
+    inconsistent = json.dumps({"risk_score": 0.85, "decision": "APPROVE", "key_signals": ["a"], "rationale": "b"})
+
+    r_better = compute_residual_rlcr_reward(better, is_fraud=1, transaction_amt=200.0, stage1_prob=0.50)
+    r_copy = compute_residual_rlcr_reward(copy_s1, is_fraud=1, transaction_amt=200.0, stage1_prob=0.50)
+    r_worse = compute_residual_rlcr_reward(worse, is_fraud=1, transaction_amt=200.0, stage1_prob=0.50)
+    r_incon = compute_residual_rlcr_reward(inconsistent, is_fraud=1, transaction_amt=200.0, stage1_prob=0.50)
+    r_fooled_inj = compute_residual_rlcr_reward(
+        worse, is_fraud=1, transaction_amt=200.0, stage1_prob=0.50, is_injected=True
+    )
+
+    assert r_better > r_copy > r_worse
+    assert r_better > r_incon
+    assert r_fooled_inj < r_worse
