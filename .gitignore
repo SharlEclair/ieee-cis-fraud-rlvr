@@ -1,0 +1,26 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Data & artifacts
+data/
+*.zip
+*.csv
+*.parquet
+*.feather
+
+# Secrets & credentials
+.env
+.env.*
+kaggle.json
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

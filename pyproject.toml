@@ -1,0 +1,17 @@
+[project]
+name = "llm-project-lab"
+version = "0.1.0"
+description = "IEEE-CIS Fraud RLVR research and production pipeline"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "polars",
+    "duckdb",
+    "lightgbm",
+    "scikit-learn",
+    "pydantic",
+    "kaggle",
+    "huggingface-hub",
+    "pytest",
+    "six>=1.17.0",
+]
