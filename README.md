@@ -88,6 +88,19 @@ Evaluated on 400 `test_id` grey-zone transactions + 200 `redteam_injection.jsonl
 
 ### Interactive FastAPI Investigator & ROI Dashboard
 
+[![CI](https://github.com/SharlEclair/ieee-cis-fraud-rlvr/actions/workflows/ci.yml/badge.svg)](https://github.com/SharlEclair/ieee-cis-fraud-rlvr/actions/workflows/ci.yml)
+
+```mermaid
+flowchart LR
+    TX["IEEE-CIS Transaction"] --> S1["Stage-1 LightGBM Router<br/>(OOF Temporal + SHAP)"]
+    S1 -->|"p < 0.15"| FA["FAST_APPROVE"]
+    S1 -->|"p > 0.85"| FB["FAST_BLOCK"]
+    S1 -->|"0.15 <= p <= 0.85<br/>(Grey Zone)"| AFA["Exp 1: AFA Pay-to-Query<br/>(Card / Email / Device Tools)"]
+    AFA --> LLM["Stage-2 Qwen3.5-4B RLVR<br/>(DAPO/GSPO + Exp 4 Conceptors)"]
+    LLM --> ORCA["Exp 3: ORCA Conformal<br/>(Online tau_block Control)"]
+    ORCA --> API["FastAPI + ROI Dashboard<br/>(/v1/investigate & /v1/orca/feedback)"]
+```
+
 ![Fraud RLVR Investigator & ROI Dashboard](docs/dashboard_preview.png)
 
 Launch the local serving API and interactive dark-mode investigator dashboard (`http://127.0.0.1:8000/`):
