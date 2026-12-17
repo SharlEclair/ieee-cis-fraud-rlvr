@@ -73,11 +73,18 @@ Evaluated on 400 `test_id` grey-zone transactions + 200 `redteam_injection.jsonl
 | `steering_vec` (`alpha=0.5`) | 0.2034 | 0.6024 | 0.2483 | 18.59% |
 | `conceptor` (`alpha=0.25`) | **0.2333** | **0.6089** | **0.2476** | **19.02%** |
 
+#### Exp 1 Active Feature Acquisition (AFA "Pay-to-Query", 60 `test_id` grey-zone txns)
+
+| Variant | JSON Parse | F1 | PR-AUC | Brier | Dollar Recall | Avg Tool Cost | Avg Latency | Tools Skipped |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Zero-Shot `Qwen3.5-4B` | 100% | 0.3478 | 0.1974 | 0.3725 | 67.32% | \$0.0985 | 49.25 ms | 59.4% |
+| **AFA LoRA Trained (94 steps)** | **100%** | **0.4167** | **0.2953** | **0.1696** | 62.86% | **\$0.0000** | **0.0 ms** | **100.0%** |
+
 #### Key Findings & Lessons Learned
 - **OOF SHAP + Cardholder Velocity (`uid_*`) Matters Most:** Enriching dossiers with Stage-1 OOF SHAP drivers and causal `uid_*` velocity jumped Base `Qwen3.5-4B` PR-AUC from `0.3559` to `0.5549` and cut Brier from `0.3684` to `0.2277`.
 - **DAPO v2 vs. Red-Team Robustness Trade-off:** DAPO v2 (`KL=0.04`) further improved PR-AUC (`0.5693`) and Brier (`0.2124`) over Base v2, but regressed Red-Team ASR (`0.650` vs. Base v1's `0.160`), showing that adversarial reward weighting must be scaled up during RLVR.
 - **Zero-Retrain Conceptor Drift Recovery:** Exp 4 Conceptor matrix steering (`alpha=0.25`) outperformed both unsteered and single-vector steering across all 4 metrics on Week 25 drift with zero gradient updates.
-- **Multi-Turn Tool Use Requires Dedicated RLVR:** Zero-shot Exp 1 AFA evaluation on the single-turn `dapo_v2` checkpoint yielded `0%` `<tool_call>` parse rate, confirming that pay-to-query tool policies require dedicated multi-turn training in Notebook `02`.
+- **Cost-Aware AFA LoRA Cuts Calibration Error by 54.5% at \$0 Tool Cost:** Dedicated multi-turn AFA LoRA training (Notebook `02`) improved F1 (`0.3478` → `0.4167`), PR-AUC (`0.1974` → `0.2953`), and Brier (`0.3725` → `0.1696`) while eliminating paid enrichment tool latency/cost (`$0.0985` / `49.25 ms` → `$0.00` / `0 ms`).
 
 ### Interactive FastAPI Investigator & ROI Dashboard
 

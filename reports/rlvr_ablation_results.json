@@ -70,5 +70,30 @@
     "avg_latency_ms": 0.0,
     "tools_skipped_pct": 1.0,
     "note": "Single-turn RLVR checkpoint does not generalize zero-shot to multi-turn <tool_call> format; requires dedicated Notebook 02 AFA RLVR training."
+  },
+  "exp1_afa_pay_to_query_lora": {
+    "n": 60,
+    "zeroshot": {
+      "json_parse_rate": 1.0,
+      "f1": 0.3478,
+      "pr_auc": 0.1974,
+      "brier": 0.3725,
+      "dollar_recall": 0.6732,
+      "avg_tool_cost_usd": 0.0985,
+      "avg_latency_ms": 49.25,
+      "tools_skipped_pct": 0.5944,
+      "avg_duplicate_calls": 0.0
+    },
+    "afa_lora_trained": {
+      "json_parse_rate": 1.0,
+      "f1": 0.4167,
+      "pr_auc": 0.2953,
+      "brier": 0.1696,
+      "dollar_recall": 0.6286,
+      "avg_tool_cost_usd": 0.0,
+      "avg_latency_ms": 0.0,
+      "tools_skipped_pct": 1.0,
+      "avg_duplicate_calls": 0.0
+    }
   }
 }
