@@ -14,6 +14,7 @@
 | [`research/02-pretraining-sota-2026.md`](research/02-pretraining-sota-2026.md) | 2026 frontier small-LLM pretraining stack: `modded-nanogpt`, `nanochat`, Hybrid Muon/NorMuon, ANVIL, QK-Norm, ClimbMix, ProX. |
 | [`research/03-rlvr-posttraining-2026.md`](research/03-rlvr-posttraining-2026.md) | 2025–2026 RLVR post-training stack: GRPO vs. Dr. GRPO vs. DAPO vs. GSPO/LUSPO, Unsloth/TRL, OpenPipe ART, SkyRL, PrimeIntellect `prime-rl`. |
 | [`research/04-colab-gpu-economics.md`](research/04-colab-gpu-economics.md) | Verified 2026 Google Colab GPU specs, compute-unit burn rates (T4, L4, A100, **G4 RTX PRO 6000 96GB**, H100), and budget recipes. |
+| [`research/05-experimental-cross-field-ideas.md`](research/05-experimental-cross-field-ideas.md) | 6 cross-disciplinary experimental tracks (AFA tool-use, TabICL fusion, RLCR+ORCA conformal, activation steering, micro-debate, InSight+counterfactuals) for IEEE-CIS Fraud RLVR. |
 | [`profile-alignment/github-skills-gap.md`](profile-alignment/github-skills-gap.md) | Audit of your GitHub (`SharlEclair`) showing what you already prove and the exact portfolio gap that maximizes AI Engineer hireability. |
 | [`ideas/project-pitches.md`](ideas/project-pitches.md) | 4 tailored, high-impact project ideas ranked by hireability and uniqueness, with architectures, eval plans, and estimated Colab costs. |
 
