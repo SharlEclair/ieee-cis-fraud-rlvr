@@ -81,9 +81,11 @@ Evaluated on 400 `test_id` grey-zone transactions + 200 `redteam_injection.jsonl
 
 ### Interactive FastAPI Investigator & ROI Dashboard
 
+![Fraud RLVR Investigator & ROI Dashboard](docs/dashboard_preview.png)
+
 Launch the local serving API and interactive dark-mode investigator dashboard (`http://127.0.0.1:8000/`):
 ```powershell
-.\.venv\Scripts\uvicorn.exe fraud_rlvr.serving.api:app --reload
+.\.venv\Scripts\uvicorn.exe --app-dir src fraud_rlvr.serving.api:app --reload
 ```
 Optional: point `VLLM_BASE_URL` (e.g., `http://localhost:8001`) and `VLLM_MODEL` to a live vLLM OpenAI-compatible server; otherwise it runs in `local_calibrated` mode with Stage-1 routing, Exp 1 AFA cost/latency simulation, prompt-injection fencing, and Exp 3 ORCA conformal feedback.
 
