@@ -181,6 +181,12 @@ function loadPreset(k) {
   document.getElementById("dev").value = p.dev;
   investigate();
 }
+function makeBadge(text, cls) {
+  const el = document.createElement("span");
+  el.className = cls ? "badge " + cls : "badge";
+  el.textContent = text;
+  return el;
+}
 async function investigate() {
   const payload = {
     TransactionAmt: parseFloat(document.getElementById("amt").value || "0"),
@@ -195,13 +201,18 @@ async function investigate() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
+  if (!r.ok) {
+    document.getElementById("verdictSummary").textContent = "Investigation error (" + r.status + ")";
+    return;
+  }
   const d = await r.json();
-  document.getElementById("badges").innerHTML = `
-    <span class="badge ${d.stage1_route}">Route: ${d.stage1_route}</span>
-    <span class="badge ${d.orca_decision}">ORCA: ${d.orca_decision} (&tau;=${d.orca_tau_block})</span>
-    <span class="badge">Risk: ${d.verdict.risk_score}</span>
-    <span class="badge">AFA Cost: $${d.afa_trace.total_cost_usd} (${d.afa_trace.total_latency_ms} ms)</span>
-  `;
+  const badges = document.getElementById("badges");
+  badges.replaceChildren(
+    makeBadge("Route: " + d.stage1_route, d.stage1_route),
+    makeBadge("ORCA: " + d.orca_decision + " (tau=" + d.orca_tau_block + ")", d.orca_decision),
+    makeBadge("Risk: " + d.verdict.risk_score, ""),
+    makeBadge("AFA Cost: $" + d.afa_trace.total_cost_usd + " (" + d.afa_trace.total_latency_ms + " ms)", "")
+  );
   document.getElementById("verdictSummary").textContent = d.verdict.rationale;
   document.getElementById("dossierPreview").textContent = d.sanitized_dossier;
 }
@@ -211,23 +222,49 @@ async function sendOrchaFP() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ scores: [0.86, 0.89, 0.91], labels: [0, 0, 0] })
   });
+  if (!r.ok) {
+    document.getElementById("orcaMsg").textContent = "ORCA feedback error (" + r.status + ")";
+    return;
+  }
   const d = await r.json();
   document.getElementById("orcaMsg").textContent =
     `ORCA adapted tau_block: ${d.tau_block_before} -> ${d.tau_block_after} (batch FP rate=${d.fp_rate})`;
 }
 async function loadBenchmarks() {
+  const tbody = document.getElementById("benchBody");
   const r = await fetch("/v1/benchmarks");
+  if (!r.ok) {
+    tbody.textContent = "Failed to load benchmarks (" + r.status + ").";
+    return;
+  }
   const data = await r.json();
   const ab = (data.rlvr_ablation && data.rlvr_ablation.models) ? data.rlvr_ablation.models : data.rlvr_ablation || {};
-  const rows = Object.entries(ab).map(([name, m]) => {
-    const f = v => (v === undefined || v === null) ? "-" : Number(v).toFixed(4);
-    return `<tr>
-      <td><strong>${name}</strong></td>
-      <td>${f(m.f1)}</td><td>${f(m.pr_auc)}</td><td>${f(m.brier)}</td>
-      <td>${f(m.dollar_recall)}</td><td>${f(m.redteam_asr)}</td><td>${f(m.json_parse_rate)}</td>
-    </tr>`;
-  }).join("");
-  document.getElementById("benchBody").innerHTML = rows || '<tr><td colspan="7">No benchmark data found.</td></tr>';
+  const entries = Object.entries(ab);
+  if (!entries.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 7;
+    td.textContent = "No benchmark data found.";
+    tr.appendChild(td);
+    tbody.replaceChildren(tr);
+    return;
+  }
+  const f = v => (v === undefined || v === null) ? "-" : Number(v).toFixed(4);
+  const rows = entries.map(([name, m]) => {
+    const tr = document.createElement("tr");
+    const nameTd = document.createElement("td");
+    const strong = document.createElement("strong");
+    strong.textContent = name;
+    nameTd.appendChild(strong);
+    tr.appendChild(nameTd);
+    for (const val of [m.f1, m.pr_auc, m.brier, m.dollar_recall, m.redteam_asr, m.json_parse_rate]) {
+      const td = document.createElement("td");
+      td.textContent = f(val);
+      tr.appendChild(td);
+    }
+    return tr;
+  });
+  tbody.replaceChildren(...rows);
 }
 loadBenchmarks();
 </script>

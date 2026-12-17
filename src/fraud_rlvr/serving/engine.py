@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import logging
+import math
 import os
+import threading
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from fraud_rlvr.config import AFAToolCostConfig, RouterConfig
-from fraud_rlvr.dossier.serializer import SYSTEM_PROMPT_BASELINE, serialize_full_dossier
+from fraud_rlvr.dossier.serializer import (
+    SYSTEM_PROMPT_BASELINE,
+    sanitize_untrusted_text,
+    serialize_full_dossier,
+)
+
+logger = logging.getLogger(__name__)
 from fraud_rlvr.experiments.afa_env import AFATransactionEnv
 from fraud_rlvr.experiments.orca_conformal import OnlineConformalController
 from fraud_rlvr.rewards.verifiable import parse_verdict
@@ -71,7 +80,21 @@ class ORCAFeedbackRequest(BaseModel):
     """Ground-truth batch feedback for online conformal threshold adaptation."""
 
     scores: list[float] = Field(..., min_length=1)
-    labels: list[int] = Field(..., min_length=1)
+    labels: list[Literal[0, 1]] = Field(..., min_length=1)
+
+    @field_validator("scores")
+    @classmethod
+    def _validate_scores(cls, v: list[float]) -> list[float]:
+        for s in v:
+            if not math.isfinite(s) or s < 0.0 or s > 1.0:
+                raise ValueError("all scores must be finite floats in [0.0, 1.0]")
+        return [float(s) for s in v]
+
+    @model_validator(mode="after")
+    def _validate_lengths(self) -> ORCAFeedbackRequest:
+        if len(self.scores) != len(self.labels):
+            raise ValueError("scores and labels must have equal length")
+        return self
 
 
 class ORCAFeedbackResponse(BaseModel):
@@ -96,6 +119,7 @@ class FraudInvestigatorEngine:
         self.router_cfg = router_cfg or RouterConfig()
         self.afa_cfg = afa_cfg or AFAToolCostConfig()
         self.orca = OnlineConformalController(alpha_fp=0.02, lr=0.05, tau_review=0.25)
+        self._orca_lock = threading.Lock()
         self.vllm_base_url = vllm_base_url if vllm_base_url is not None else os.getenv("VLLM_BASE_URL")
         self.vllm_model = vllm_model or os.getenv("VLLM_MODEL", "Qwen/Qwen3.5-4B")
 
@@ -129,7 +153,8 @@ class FraudInvestigatorEngine:
                 resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"]
             return parse_verdict(content)
-        except Exception:
+        except Exception as exc:
+            logger.warning("vLLM fallback to local_calibrated: %s", exc)
             return None
 
     def _local_calibrated_verdict(
@@ -174,10 +199,19 @@ class FraudInvestigatorEngine:
     def investigate(self, req: InvestigateRequest) -> InvestigateResponse:
         row: dict[str, Any] = req.model_dump()
         stage1_route = self.route_stage1(req.stage1_prob)
+        sanitized_drivers: dict[str, list[str]] | None = None
+        if req.shap_drivers is not None:
+            sanitized_drivers = {
+                sanitize_untrusted_text(k, max_len=32): [
+                    sanitize_untrusted_text(val, max_len=64) for val in vals
+                ]
+                for k, vals in req.shap_drivers.items()
+            }
+
         sanitized_dossier = serialize_full_dossier(
             row,
             stage1_prob=req.stage1_prob,
-            shap_drivers=req.shap_drivers,
+            shap_drivers=sanitized_drivers,
         )
 
         env = AFATransactionEnv(row, cost_cfg=self.afa_cfg)
@@ -197,35 +231,37 @@ class FraudInvestigatorEngine:
         )
 
         backend = "local_calibrated"
-        verdict = self._run_vllm(sanitized_dossier)
+        verdict = self._run_vllm(sanitized_dossier) if stage1_route == "LLM_GREY_ZONE" else None
         if verdict is not None:
             backend = "vllm"
         else:
-            verdict = self._local_calibrated_verdict(req, stage1_route, env.trace.unique_tools)
+            with self._orca_lock:
+                verdict = self._local_calibrated_verdict(req, stage1_route, env.trace.unique_tools)
 
-        orca_decision = self.orca.decide_one(verdict.risk_score)
+        with self._orca_lock:
+            orca_decision = self.orca.decide_one(verdict.risk_score)
+            tau_block = round(self.orca.tau_block, 4)
         return InvestigateResponse(
             verdict=verdict,
             stage1_route=stage1_route,
             orca_decision=orca_decision,
-            orca_tau_block=round(self.orca.tau_block, 4),
+            orca_tau_block=tau_block,
             afa_trace=afa_summary,
             sanitized_dossier=sanitized_dossier,
             inference_backend=backend,
         )
 
     def apply_orca_feedback(self, req: ORCAFeedbackRequest) -> ORCAFeedbackResponse:
-        if len(req.scores) != len(req.labels):
-            raise ValueError("scores and labels must have equal length")
-        before = self.orca.tau_block
-        negatives = [s for s, y in zip(req.scores, req.labels) if int(y) == 0]
-        fp_rate = (
-            sum(1 for s in negatives if s >= before) / len(negatives)
-            if negatives
-            else 0.0
-        )
-        self.orca.update_batch(req.scores, req.labels)
-        after = self.orca.tau_block
+        with self._orca_lock:
+            before = self.orca.tau_block
+            negatives = [s for s, y in zip(req.scores, req.labels) if int(y) == 0]
+            fp_rate = (
+                sum(1 for s in negatives if s >= before) / len(negatives)
+                if negatives
+                else 0.0
+            )
+            self.orca.update_batch(req.scores, req.labels)
+            after = self.orca.tau_block
         return ORCAFeedbackResponse(
             tau_block_before=round(before, 4),
             tau_block_after=round(after, 4),
