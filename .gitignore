@@ -8,7 +8,7 @@ __pycache__/
 .mypy_cache/
 
 # Data & artifacts
-data/
+/data/
 *.zip
 *.csv
 *.parquet

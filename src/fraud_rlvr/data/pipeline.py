@@ -1,0 +1,117 @@
+"""Zero-leakage Polars temporal pipeline for IEEE-CIS Fraud Detection."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import polars as pl
+
+from fraud_rlvr.config import ProjectConfig, SplitConfig
+
+
+def join_transaction_and_identity(
+    tx_df: pl.DataFrame,
+    id_df: pl.DataFrame,
+) -> pl.DataFrame:
+    """Left-join identity signals onto transactions without dropping non-identity rows."""
+    return tx_df.join(id_df, on="TransactionID", how="left")
+
+
+def assign_temporal_splits(df: pl.DataFrame, cfg: SplitConfig) -> pl.DataFrame:
+    """Compute integer week from TransactionDT and assign strict chronological splits."""
+    week_expr = (pl.col("TransactionDT") - cfg.dt_origin_seconds) // cfg.week_seconds
+    split_expr = (
+        pl.when(pl.col("week") <= cfg.train_max_week)
+        .then(pl.lit("train"))
+        .when(pl.col("week") <= cfg.val_max_week)
+        .then(pl.lit("val"))
+        .when(pl.col("week") <= cfg.test_id_max_week)
+        .then(pl.lit("test_id"))
+        .otherwise(pl.lit("test_drift"))
+    )
+    return df.with_columns(week_expr.cast(pl.Int32).alias("week")).with_columns(
+        split_expr.alias("split")
+    )
+
+
+def _past_entity_count_expr(entity_col: str, alias: str) -> pl.Expr:
+    """Past-only cumulative count for a non-null entity key."""
+    return (
+        pl.when(pl.col(entity_col).is_not_null())
+        .then(pl.col("TransactionID").cum_count().over(entity_col) - 1)
+        .otherwise(0)
+        .cast(pl.Int32)
+        .alias(alias)
+    )
+
+
+def add_causal_velocity_features(df: pl.DataFrame) -> pl.DataFrame:
+    """Compute strictly past-only entity velocity features over a sorted timeline.
+
+    All aggregations exclude the current and any future rows (`TransactionDT >= current`).
+    Null entity keys are never grouped together.
+    """
+    sorted_df = df.sort(["TransactionDT", "TransactionID"])
+
+    card_past_count = (
+        pl.when(pl.col("card1").is_not_null())
+        .then(pl.col("TransactionID").cum_count().over("card1") - 1)
+        .otherwise(0)
+    )
+    card_past_sum = (
+        pl.when(pl.col("card1").is_not_null())
+        .then(pl.col("TransactionAmt").cum_sum().over("card1") - pl.col("TransactionAmt"))
+        .otherwise(0.0)
+    )
+    card_secs_since_prev = (
+        pl.when(pl.col("card1").is_not_null())
+        .then(pl.col("TransactionDT") - pl.col("TransactionDT").shift(1).over("card1"))
+        .otherwise(None)
+    )
+
+    out = sorted_df.with_columns(
+        card_past_count.cast(pl.Int32).alias("card1_tx_count_past"),
+        card_past_sum.cast(pl.Float64).alias("_card1_amt_sum_past"),
+        card_secs_since_prev.cast(pl.Float64).alias("card1_secs_since_prev"),
+        _past_entity_count_expr("P_emaildomain", "email_tx_count_past"),
+        _past_entity_count_expr("DeviceInfo", "device_tx_count_past"),
+    )
+
+    out = out.with_columns(
+        pl.when(pl.col("card1_tx_count_past") > 0)
+        .then(pl.col("_card1_amt_sum_past") / pl.col("card1_tx_count_past"))
+        .otherwise(None)
+        .alias("card1_amt_mean_past")
+    ).drop("_card1_amt_sum_past")
+
+    return out.with_columns(
+        pl.when(pl.col("card1_amt_mean_past").is_not_null())
+        .then(pl.col("TransactionAmt") / (pl.col("card1_amt_mean_past") + 1e-6))
+        .otherwise(1.0)
+        .alias("amt_to_card1_mean_ratio")
+    )
+
+
+def build_processed_splits(
+    raw_dir: Path,
+    out_dir: Path,
+    cfg: ProjectConfig | None = None,
+) -> dict[str, Path]:
+    """Load IEEE-CIS CSVs, engineer causal velocity features, and write Parquet splits."""
+    cfg = cfg or ProjectConfig()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    tx_df = pl.read_csv(raw_dir / "train_transaction.csv", infer_schema_length=20000)
+    id_df = pl.read_csv(raw_dir / "train_identity.csv", infer_schema_length=20000)
+
+    merged = join_transaction_and_identity(tx_df, id_df)
+    featured = add_causal_velocity_features(merged)
+    split_df = assign_temporal_splits(featured, cfg.splits)
+
+    paths: dict[str, Path] = {}
+    for split_name in ("train", "val", "test_id", "test_drift"):
+        path = out_dir / f"{split_name}.parquet"
+        split_df.filter(pl.col("split") == split_name).write_parquet(path)
+        paths[split_name] = path
+
+    return paths
