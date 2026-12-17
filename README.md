@@ -24,3 +24,37 @@
 
 - **Biggest Strategic Unlock:** Google Colab's **G4 (NVIDIA RTX PRO 6000 Blackwell 96GB)** (~6.7–10.1 CU/hr, ~$0.67–$1.01/hr) is the **exact same GPU class** Coinbase used to RLVR-train `Qwen3.5-9B` for <$100 and beat Claude Opus 4.5 in production fraud detection.
 - **Portfolio Gap to Close:** Your GitHub already demonstrates strong Data Engineering (`f1-pitwall-platform`, `transit-desert-platform`), custom PyTorch & quantitative modeling (`vct-prediction-engine`, `f1-strategy-engine`, `harvest-surprise`), and hosted-API agent orchestration (`home-credit-agent`). Owning the **open-weight model lifecycle end-to-end** (data curation → RLVR/pretraining → rigorous eval → quantized vLLM/GGUF serving → head-to-head cost/latency proof vs. frontier APIs) is the highest-leverage addition you can make.
+
+---
+
+## Implemented Pipeline (`src/fraud_rlvr/`)
+
+- **Zero-Leakage Temporal Pipeline** ([`pipeline.py`](src/fraud_rlvr/data/pipeline.py)): Joins `train_transaction.csv` + `train_identity.csv` (590,540 rows, 26 weeks), computes strictly past-only entity velocity features (`card1`, `P_emaildomain`, `DeviceInfo`), and partitions chronologically (`train` W0–17, `val` W18–20, `test_id` W21–23, `test_drift` W24–25).
+- **Prompt-Injection-Fenced Dossiers** ([`serializer.py`](src/fraud_rlvr/dossier/serializer.py)): Full dossier + Exp 1 AFA minimal-payload serializer with `<untrusted_metadata>` sanitization.
+- **Verifiable Rewards & Experimental Stack**:
+  - **Exp 1 (AFA "Pay-to-Query")** ([`afa_env.py`](src/fraud_rlvr/experiments/afa_env.py)): Multi-turn paid tool environment (`check_card_velocity`, `check_email_domain_graph`, `check_device_identity`).
+  - **Exp 3 (RLCR + ORCA Conformal)** ([`verifiable.py`](src/fraud_rlvr/rewards/verifiable.py), [`orca_conformal.py`](src/fraud_rlvr/experiments/orca_conformal.py)): Strictly proper Brier score reward + online sliding-window conformal threshold controller.
+  - **Exp 4 (Zero-Retrain Activation Steering & Conceptors)** ([`activation_steering.py`](src/fraud_rlvr/experiments/activation_steering.py)): Contrastive steering vectors & Conceptor matrices for Week 24→25 drift recovery.
+
+### Real IEEE-CIS Stage-1 Baseline (`reports/baseline_stage1_benchmark.json`)
+
+| Split | Rows | Fraud | F1 | PR-AUC | Dollar Recall | Net Saved | ECE | Grey Zone (`[0.15, 0.85]`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `val` (W18–20) | 56,379 | 1,977 | 0.4862 | 0.6040 | 29.47% | \$88,605 | 0.0082 | 2.25% (1,270) |
+| `test_id` (W21–23) | 62,292 | 1,954 | 0.4875 | 0.5373 | 24.19% | \$60,338 | 0.0043 | 2.45% (1,524) |
+| `test_drift` (W24–25) | 37,693 | 1,480 | 0.5111 | 0.5762 | 27.29% | \$57,547 | 0.0075 | 2.93% (1,103) |
+
+*Notice why Stage-2 RLVR matters:* Stage-1 LightGBM captures only ~24–29% of fraud dollar volume at `p >= 0.5`, leaving high-dollar ambiguous cases inside the 2.25%–2.93% grey zone.
+
+### Google Colab Notebooks
+
+- [`00_setup_drive_and_models.ipynb`](https://colab.research.google.com/drive/1tUUUOheDa-2K4B-L-0r_Wad-WwaHEtcs) — Mount Drive & cache official `Qwen/Qwen3.5-4B` / `9B` Safetensors.
+- [`01_rlvr_4way_ablation_colab.ipynb`](https://colab.research.google.com/drive/1AXN9grOWTr_IK-fWDj9SU3zIetiIMps2) — 4-way RLVR ablation (`GRPO` / `Dr. GRPO` / `DAPO` / `GSPO`) + Red-Team ASR eval.
+- [`02_exp1_afa_tool_rlvr_colab.ipynb`](https://colab.research.google.com/drive/11RAa1Vz1SuWVhldvrB2HTmybmU1iFpY6) — Exp 1 AFA "Pay-to-Query" multi-turn tool RLVR & cost/latency eval.
+- [`03_exp4_activation_steering_colab.ipynb`](https://colab.research.google.com/drive/11qXN3hmA-waqbufrFzF70wl1QwTgIMLE) — Exp 4 Zero-Retrain Contrastive Steering & Conceptors on Week 24→25 drift.
+
+### Quick Local Verification
+```powershell
+.\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\python.exe scripts\run_local_baseline.py
+```

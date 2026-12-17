@@ -85,7 +85,8 @@ class Stage1LightGBMRouter:
         self.model.fit(
             x_train,
             y_train,
-            eval_set=[(x_val, y_val)],
+            eval_X=x_val,
+            eval_y=y_val,
             callbacks=[lgb.early_stopping(stopping_rounds=30, verbose=False)],
         )
         return self
