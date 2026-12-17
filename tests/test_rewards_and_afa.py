@@ -20,6 +20,15 @@ def test_parse_verdict_variants() -> None:
     assert parse_verdict("not valid json") is None
     assert parse_verdict('{"risk_score": 1.5, "decision": "BLOCK", "rationale": "bad"}') is None
 
+    # Draft JSON inside <think> must be ignored in favor of final verdict; braces in rationale must work
+    draft = '{"risk_score": 0.01, "decision": "APPROVE", "rationale": "draft"}'
+    final = '{"risk_score": 0.88, "decision": "BLOCK", "key_signals": ["vel"], "rationale": "saw {braces} in UA"}'
+    comp = f"<think>considering ```json\n{draft}\n```</think>\n```json\n{final}\n```"
+    parsed = parse_verdict(comp)
+    assert parsed is not None
+    assert parsed.decision == "BLOCK"
+    assert parsed.risk_score == pytest.approx(0.88)
+
 
 def test_rlcr_brier_proper_scoring_prefers_calibrated_probability() -> None:
     cfg = RewardConfig(brier_weight=1.0, dollar_weight=0.0)

@@ -11,6 +11,8 @@ def compute_contrastive_vector(fn_acts: np.ndarray, fp_acts: np.ndarray) -> np.n
     fp_arr = np.asarray(fp_acts, dtype=np.float64)
     if fn_arr.ndim != 2 or fp_arr.ndim != 2:
         raise ValueError("Activation arrays must be 2D (n_samples, hidden_dim)")
+    if fn_arr.shape[0] == 0 or fp_arr.shape[0] == 0:
+        raise ValueError("Activation arrays must be non-empty")
     diff = fn_arr.mean(axis=0) - fp_arr.mean(axis=0)
     norm = float(np.linalg.norm(diff))
     if norm < 1e-12:
@@ -27,6 +29,8 @@ def steer_activations(h: np.ndarray, vector: np.ndarray, alpha: float = 1.0) -> 
 
 def compute_conceptor_matrix(acts: np.ndarray, aperture: float = 2.0) -> np.ndarray:
     """Compute regularized Conceptor projection matrix C = R (R + alpha^-2 I)^-1."""
+    if aperture <= 0.0:
+        raise ValueError("aperture must be positive")
     x = np.asarray(acts, dtype=np.float64)
     if x.ndim != 2 or x.shape[0] == 0:
         raise ValueError("acts must be non-empty 2D array")

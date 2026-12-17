@@ -13,14 +13,15 @@ from fraud_rlvr.schemas import FraudVerdict
 
 
 _THINK_BLOCK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
-_CODE_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+_CODE_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL)
 
 
 def _extract_json_candidate(text: str) -> str | None:
-    fence_match = _CODE_FENCE_RE.search(text)
+    # Strip <think>...</think> first so drafted JSON inside reasoning is ignored
+    stripped = _THINK_BLOCK_RE.sub("", text).strip()
+    fence_match = _CODE_FENCE_RE.search(stripped)
     if fence_match:
         return fence_match.group(1)
-    stripped = _THINK_BLOCK_RE.sub("", text).strip()
     start = stripped.find("{")
     end = stripped.rfind("}")
     if start != -1 and end != -1 and end > start:

@@ -35,10 +35,13 @@ def assign_temporal_splits(df: pl.DataFrame, cfg: SplitConfig) -> pl.DataFrame:
 
 
 def _past_entity_count_expr(entity_col: str, alias: str) -> pl.Expr:
-    """Past-only cumulative count for a non-null entity key."""
+    """Strictly past-only cumulative count (`TransactionDT < current`) for a non-null entity."""
     return (
         pl.when(pl.col(entity_col).is_not_null())
-        .then(pl.col("TransactionID").cum_count().over(entity_col) - 1)
+        .then(
+            pl.col("TransactionID").cum_count().over(entity_col)
+            - pl.col("TransactionID").cum_count().over([entity_col, "TransactionDT"])
+        )
         .otherwise(0)
         .cast(pl.Int32)
         .alias(alias)
@@ -48,31 +51,45 @@ def _past_entity_count_expr(entity_col: str, alias: str) -> pl.Expr:
 def add_causal_velocity_features(df: pl.DataFrame) -> pl.DataFrame:
     """Compute strictly past-only entity velocity features over a sorted timeline.
 
-    All aggregations exclude the current and any future rows (`TransactionDT >= current`).
-    Null entity keys are never grouped together.
+    All aggregations exclude the current and any same-timestamp/future rows
+    (`TransactionDT >= current.TransactionDT`). Null entity keys are never grouped together.
     """
     sorted_df = df.sort(["TransactionDT", "TransactionID"])
 
+    safe_amt = pl.col("TransactionAmt").fill_nan(0.0).fill_null(0.0)
     card_past_count = (
         pl.when(pl.col("card1").is_not_null())
-        .then(pl.col("TransactionID").cum_count().over("card1") - 1)
+        .then(
+            pl.col("TransactionID").cum_count().over("card1")
+            - pl.col("TransactionID").cum_count().over(["card1", "TransactionDT"])
+        )
         .otherwise(0)
     )
     card_past_sum = (
         pl.when(pl.col("card1").is_not_null())
-        .then(pl.col("TransactionAmt").cum_sum().over("card1") - pl.col("TransactionAmt"))
+        .then(
+            safe_amt.cum_sum().over("card1")
+            - safe_amt.cum_sum().over(["card1", "TransactionDT"])
+        )
         .otherwise(0.0)
     )
-    card_secs_since_prev = (
-        pl.when(pl.col("card1").is_not_null())
-        .then(pl.col("TransactionDT") - pl.col("TransactionDT").shift(1).over("card1"))
-        .otherwise(None)
+
+    # Strict previous distinct timestamp per non-null card1
+    prev_dt_df = (
+        sorted_df.filter(pl.col("card1").is_not_null())
+        .select(["card1", "TransactionDT"])
+        .unique(maintain_order=True)
+        .sort(["card1", "TransactionDT"])
+        .with_columns(
+            (pl.col("TransactionDT") - pl.col("TransactionDT").shift(1).over("card1"))
+            .cast(pl.Float64)
+            .alias("card1_secs_since_prev")
+        )
     )
 
-    out = sorted_df.with_columns(
+    out = sorted_df.join(prev_dt_df, on=["card1", "TransactionDT"], how="left").with_columns(
         card_past_count.cast(pl.Int32).alias("card1_tx_count_past"),
         card_past_sum.cast(pl.Float64).alias("_card1_amt_sum_past"),
-        card_secs_since_prev.cast(pl.Float64).alias("card1_secs_since_prev"),
         _past_entity_count_expr("P_emaildomain", "email_tx_count_past"),
         _past_entity_count_expr("DeviceInfo", "device_tx_count_past"),
     )

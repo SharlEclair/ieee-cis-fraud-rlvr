@@ -82,11 +82,13 @@ class Stage1LightGBMRouter:
             n_jobs=-1,
             verbose=-1,
         )
+        cat_indices = [idx for idx, col in enumerate(self.feature_cols) if col in self.cat_maps]
         self.model.fit(
             x_train,
             y_train,
             eval_X=x_val,
             eval_y=y_val,
+            categorical_feature=cat_indices if cat_indices else "auto",
             callbacks=[lgb.early_stopping(stopping_rounds=30, verbose=False)],
         )
         return self
@@ -94,6 +96,8 @@ class Stage1LightGBMRouter:
     def predict_proba(self, df: pl.DataFrame) -> np.ndarray:
         if self.model is None:
             raise RuntimeError("Stage1LightGBMRouter must be fitted before predict_proba")
+        if df.height == 0:
+            return np.empty(0, dtype=np.float64)
         x = self._transform(df)
         return np.asarray(self.model.predict_proba(x)[:, 1], dtype=np.float64)
 

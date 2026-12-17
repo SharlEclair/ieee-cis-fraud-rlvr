@@ -61,10 +61,7 @@ def _fmt_num(val: Any, decimals: int = 2) -> str:
 
 
 def _fmt_val(val: Any) -> str:
-    if val is None:
-        return "MISSING"
-    s = str(val).strip()
-    return s if s and s.lower() != "nan" else "MISSING"
+    return sanitize_untrusted_text(val, max_len=32)
 
 
 def serialize_minimal_payload(row: dict[str, Any], stage1_prob: float) -> str:

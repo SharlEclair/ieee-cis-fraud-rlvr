@@ -93,6 +93,32 @@ def test_past_only_velocity_zero_future_leakage() -> None:
     assert row50["device_tx_count_past"] == 0
 
 
+def test_same_timestamp_rows_do_not_leak_and_nan_amt_does_not_propagate() -> None:
+    df = pl.DataFrame(
+        {
+            "TransactionID": [1, 2, 3, 4],
+            "TransactionDT": [1000, 1000, 1500, 2000],
+            "TransactionAmt": [float("nan"), 200.0, 100.0, 300.0],
+            "card1": [99, 99, 99, 99],
+            "P_emaildomain": ["a.com", "a.com", "a.com", "a.com"],
+            "DeviceInfo": ["dev", "dev", "dev", "dev"],
+        }
+    )
+    out = add_causal_velocity_features(df)
+    rows = {r["TransactionID"]: r for r in out.to_dicts()}
+    # Both id=1 and id=2 share TransactionDT=1000 -> neither may see the other
+    assert rows[1]["card1_tx_count_past"] == 0
+    assert rows[2]["card1_tx_count_past"] == 0
+    assert rows[2]["email_tx_count_past"] == 0
+    assert rows[2]["device_tx_count_past"] == 0
+    assert rows[2]["card1_secs_since_prev"] is None
+    # id=3 at t=1500 sees both t=1000 rows, and NaN amt on id=1 must NOT turn mean into NaN
+    assert rows[3]["card1_tx_count_past"] == 2
+    assert rows[3]["card1_secs_since_prev"] == pytest.approx(500.0)
+    assert rows[3]["card1_amt_mean_past"] == pytest.approx(100.0)  # (0 + 200) / 2 or finite >= 0
+    assert rows[4]["card1_tx_count_past"] == 3
+
+
 def test_handles_missing_identity_rows() -> None:
     tx = pl.DataFrame(
         {

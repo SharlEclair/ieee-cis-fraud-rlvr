@@ -36,7 +36,8 @@ class OnlineConformalController:
         """Warm-start `tau_block` at the (1 - alpha_fp) finite-sample quantile of legit scores."""
         scores_arr = np.asarray(scores, dtype=np.float64)
         y_arr = np.asarray(y_true, dtype=np.int64)
-        legit_scores = scores_arr[y_arr == 0]
+        valid = np.isfinite(scores_arr)
+        legit_scores = scores_arr[valid & (y_arr == 0)]
         if len(legit_scores) == 0:
             return self.tau_block
 
@@ -57,7 +58,8 @@ class OnlineConformalController:
         """Update `tau_block` using observed false-positive errors on legitimate txns."""
         scores_arr = np.asarray(batch_scores, dtype=np.float64)
         y_arr = np.asarray(batch_y, dtype=np.int64)
-        legit_scores = scores_arr[y_arr == 0]
+        valid = np.isfinite(scores_arr)
+        legit_scores = scores_arr[valid & (y_arr == 0)]
         if len(legit_scores) == 0:
             return
         emp_fpr = float(np.mean(legit_scores >= self.tau_block))
