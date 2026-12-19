@@ -97,3 +97,21 @@ def test_conceptor_matrix_properties_and_steering() -> None:
     out = apply_conceptor_steering(h, c_pos=c_pos, c_neg=c_neg, alpha=0.5)
     assert out.shape == (8, 12)
     assert np.all(np.isfinite(out))
+
+
+def test_orca_allows_calibration_below_0_30() -> None:
+    orca = OnlineConformalController(alpha_fp=0.05)
+    scores = np.array([0.05, 0.08, 0.10, 0.12, 0.15, 0.18, 0.22, 0.25])
+    y_true = np.zeros_like(scores, dtype=int)
+    tau = orca.calibrate(scores, y_true)
+    assert orca.min_tau_block == pytest.approx(0.05)
+    assert tau < 0.30
+
+
+def test_conceptor_mean_centering_ignores_shared_offset() -> None:
+    rng = np.random.default_rng(7)
+    base = rng.normal(size=(40, 8))
+    offset = np.full((1, 8), 100.0)
+    c_raw = compute_conceptor_matrix(base, aperture=2.0, center=True)
+    c_shifted = compute_conceptor_matrix(base + offset, aperture=2.0, center=True)
+    assert np.allclose(c_raw, c_shifted, atol=1e-8)

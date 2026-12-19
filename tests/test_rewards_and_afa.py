@@ -145,3 +145,4 @@ def test_residual_rlcr_reward_anchors_to_stage1_consistency_and_hardening() -> N
     assert r_better > r_copy > r_worse
     assert r_better > r_incon
     assert r_fooled_inj < r_worse
+    assert (r_worse - r_fooled_inj) == pytest.approx(2.5, abs=1e-6)

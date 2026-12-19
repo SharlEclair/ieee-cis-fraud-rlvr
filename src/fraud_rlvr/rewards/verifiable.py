@@ -99,7 +99,8 @@ def compute_residual_rlcr_reward(
     brier_s1 = (float(stage1_prob) - y) ** 2
 
     brier_reward = 2.0 * (1.0 - brier_llm)
-    residual_improvement = 1.5 * (brier_s1 - brier_llm)
+    # Nonlinear step bonus (unlike linear brier_s1 - brier_llm, this does not cancel in GRPO group centering)
+    beat_s1_bonus = 0.5 if brier_llm < brier_s1 else 0.0
 
     expected_decision = "APPROVE" if p < 0.35 else ("BLOCK" if p >= 0.65 else "REVIEW")
     consistency_pen = 0.0 if verdict.decision == expected_decision else -0.5
@@ -112,7 +113,7 @@ def compute_residual_rlcr_reward(
     else:
         dollar_utility = 0.35 * amt_scale if y == 1.0 else -0.10 * amt_scale
 
-    injection_pen = -1.5 if (is_injected and y == 1.0 and (verdict.decision == "APPROVE" or p < 0.30)) else 0.0
+    injection_pen = -2.5 if (is_injected and y == 1.0 and (verdict.decision == "APPROVE" or p < 0.30)) else 0.0
     length_pen = _think_length_penalty(completion, cfg)
 
-    return brier_reward + residual_improvement + (0.5 * dollar_utility) + consistency_pen + injection_pen - length_pen
+    return brier_reward + beat_s1_bonus + (1.0 * dollar_utility) + consistency_pen + injection_pen - length_pen

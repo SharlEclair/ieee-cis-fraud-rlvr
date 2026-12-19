@@ -20,7 +20,7 @@ class OnlineConformalController:
         alpha_fp: float = 0.02,
         lr: float = 0.05,
         tau_review: float = 0.25,
-        min_tau_block: float = 0.30,
+        min_tau_block: float = 0.05,
         max_tau_block: float = 0.995,
     ) -> None:
         if not 0.0 < alpha_fp < 1.0:

@@ -113,17 +113,30 @@ class Stage1LightGBMRouter:
         contribs = np.asarray(self.model.booster_.predict(x, pred_contrib=True), dtype=np.float64)
         # Last column is the bias/intercept term
         shap_vals = contribs[:, :-1]
+        val_matrix = np.asarray(x)
         out: list[dict[str, list[str]]] = []
-        for row_shap in shap_vals:
+        for row_idx, row_shap in enumerate(shap_vals):
             pos_idx = np.argsort(-row_shap)
             neg_idx = np.argsort(row_shap)
+
+            def _fmt_driver(col_idx: int) -> str:
+                col_name = self.feature_cols[col_idx]
+                raw_val = val_matrix[row_idx, col_idx]
+                if isinstance(raw_val, (float, np.floating)):
+                    val_str = "MISSING" if np.isnan(raw_val) else f"{float(raw_val):.2g}"
+                elif raw_val is None:
+                    val_str = "MISSING"
+                else:
+                    val_str = str(raw_val)
+                return f"{col_name}={val_str} ({row_shap[col_idx]:+.2f})"
+
             risk_up = [
-                f"{self.feature_cols[i]}={row_shap[i]:+.2f}"
+                _fmt_driver(int(i))
                 for i in pos_idx
                 if row_shap[i] > 0.01
             ][:top_k]
             risk_down = [
-                f"{self.feature_cols[i]}={row_shap[i]:+.2f}"
+                _fmt_driver(int(i))
                 for i in neg_idx
                 if row_shap[i] < -0.01
             ][:top_k]
@@ -140,29 +153,38 @@ class Stage1LightGBMRouter:
         learning_rate: float = 0.05,
         random_state: int = 42,
     ) -> tuple[np.ndarray, "Stage1LightGBMRouter"]:
-        """Compute strictly out-of-fold Stage-1 probabilities over blocked temporal week folds."""
+        """Compute strictly causal expanding-window out-of-fold Stage-1 probabilities over week folds."""
         if "week" not in train_df.columns:
             raise ValueError("train_df must contain 'week' column for temporal OOF splitting")
-        weeks = sorted(train_df["week"].unique().to_list())
+        weeks = sorted(int(w) for w in train_df["week"].unique().to_list())
         fold_groups = np.array_split(np.array(weeks), min(n_folds, max(1, len(weeks))))
         oof_probs = np.zeros(train_df.height, dtype=np.float64)
         week_arr = train_df["week"].to_numpy()
         last_router: Stage1LightGBMRouter | None = None
 
-        for val_weeks in fold_groups:
+        for fold_idx, val_weeks in enumerate(fold_groups):
             val_set = set(int(w) for w in val_weeks)
             is_val = np.array([int(w) in val_set for w in week_arr], dtype=bool)
             fold_val = train_df.filter(pl.Series(is_val))
-            fold_train = train_df.filter(pl.Series(~is_val))
-            if fold_train.height == 0:
+            min_val_week = min(val_set)
+            if fold_idx == 0:
+                # Earliest chunk has no prior weeks; use fold_val itself only to bootstrap
                 fold_train = fold_val
+                es_val = fold_val
+            else:
+                past_mask = np.array([int(w) < min_val_week for w in week_arr], dtype=bool)
+                past_df = train_df.filter(pl.Series(past_mask)).sort(["TransactionDT", "TransactionID"])
+                # Reserve the last 15% of past rows for internal early stopping (never touch fold_val)
+                split_pt = max(1, int(past_df.height * 0.85))
+                fold_train = past_df.slice(0, split_pt)
+                es_val = past_df.slice(split_pt) if split_pt < past_df.height else fold_train
             router = cls(
                 router_cfg=router_cfg,
                 n_estimators=n_estimators,
                 learning_rate=learning_rate,
                 random_state=random_state,
             )
-            router.fit(fold_train, fold_val)
+            router.fit(fold_train, es_val)
             oof_probs[is_val] = router.predict_proba(fold_val)
             last_router = router
 

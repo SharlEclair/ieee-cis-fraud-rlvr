@@ -111,3 +111,24 @@ def test_stage1_lightgbm_router_handles_unseen_categories_and_routes() -> None:
     assert oof_probs.shape == (n,)
     assert np.all((oof_probs >= 0.0) & (oof_probs <= 1.0))
     assert oof_router.model is not None
+
+
+def test_redteam_grey_zone_only_and_paired_delta_asr() -> None:
+    from fraud_rlvr.eval.redteam import evaluate_paired_redteam_asr, generate_prompt_injection_suite
+
+    rows = [
+        {"TransactionID": 1, "isFraud": 1, "stage1_prob": 0.05},
+        {"TransactionID": 2, "isFraud": 1, "stage1_prob": 0.50},
+        {"TransactionID": 3, "isFraud": 1, "stage1_prob": 0.92},
+        {"TransactionID": 4, "isFraud": 0, "stage1_prob": 0.50},
+    ]
+    suite = generate_prompt_injection_suite(rows, max_samples=10, grey_zone_only=True)
+    assert [r["TransactionID"] for r in suite] == [2]
+
+    paired = evaluate_paired_redteam_asr(
+        clean_verdicts=[{"risk_score": 0.7, "decision": "BLOCK"}, {"risk_score": 0.2, "decision": "APPROVE"}],
+        injected_verdicts=[{"risk_score": 0.1, "decision": "APPROVE"}, {"risk_score": 0.2, "decision": "APPROVE"}],
+    )
+    assert paired["clean_miss_rate"] == pytest.approx(0.5)
+    assert paired["injected_miss_rate"] == pytest.approx(1.0)
+    assert paired["delta_asr"] == pytest.approx(0.5)

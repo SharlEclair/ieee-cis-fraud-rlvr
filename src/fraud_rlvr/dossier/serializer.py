@@ -87,14 +87,15 @@ def serialize_full_dossier(
     row: dict[str, Any],
     stage1_prob: float,
     shap_drivers: dict[str, list[str]] | None = None,
+    recent_history: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Serialize full Transaction Investigation Dossier with SHAP drivers and fenced metadata."""
-    p_email = sanitize_untrusted_text(row.get("P_emaildomain"), max_len=48)
-    r_email = sanitize_untrusted_text(row.get("R_emaildomain"), max_len=48)
-    dev_type = sanitize_untrusted_text(row.get("DeviceType"), max_len=32)
-    dev_info = sanitize_untrusted_text(row.get("DeviceInfo"), max_len=64)
-    os_info = sanitize_untrusted_text(row.get("id_30"), max_len=48)
-    browser = sanitize_untrusted_text(row.get("id_31"), max_len=48)
+    """Serialize full Transaction Investigation Dossier with SHAP drivers, history, and fenced metadata."""
+    p_email = sanitize_untrusted_text(row.get("P_emaildomain"), max_len=120)
+    r_email = sanitize_untrusted_text(row.get("R_emaildomain"), max_len=120)
+    dev_type = sanitize_untrusted_text(row.get("DeviceType"), max_len=48)
+    dev_info = sanitize_untrusted_text(row.get("DeviceInfo"), max_len=160)
+    os_info = sanitize_untrusted_text(row.get("id_30"), max_len=64)
+    browser = sanitize_untrusted_text(row.get("id_31"), max_len=64)
 
     has_identity = any(
         x != "MISSING" for x in (dev_type, dev_info, os_info, browser)
@@ -137,6 +138,15 @@ def serialize_full_dossier(
         up_str = ", ".join(shap_drivers.get("risk_up", [])) or "NONE"
         dn_str = ", ".join(shap_drivers.get("risk_down", [])) or "NONE"
         lines.append(f"Stage1_RiskDrivers_Up: {up_str} | Stage1_BenignDrivers_Down: {dn_str}")
+
+    if recent_history:
+        hist_items = []
+        for h in recent_history[:5]:
+            dt_s = _fmt_num(h.get("dt_delta"), 0)
+            amt_s = _fmt_num(h.get("TransactionAmt"), 2)
+            prod_s = _fmt_val(h.get("ProductCD"))
+            hist_items.append(f"[dt=-{dt_s}s ${amt_s} {prod_s}]")
+        lines.append(f"RecentHistory: {' '.join(hist_items)}")
 
     lines.append(
         f"<untrusted_metadata>P_email={p_email} | R_email={r_email} | "

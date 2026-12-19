@@ -41,6 +41,9 @@ class AFATransactionEnv:
                 "card1_amt_mean_past": self._row.get("card1_amt_mean_past"),
                 "amt_to_card1_mean_ratio": self._row.get("amt_to_card1_mean_ratio", 1.0),
                 "card1_secs_since_prev": self._row.get("card1_secs_since_prev"),
+                "uid_tx_count_past": self._row.get("uid_tx_count_past", 0),
+                "uid_amt_mean_past": self._row.get("uid_amt_mean_past"),
+                "amt_to_uid_mean_ratio": self._row.get("amt_to_uid_mean_ratio", 1.0),
             }
         if tool_name == "check_email_domain_graph":
             return {

@@ -27,13 +27,19 @@ def steer_activations(h: np.ndarray, vector: np.ndarray, alpha: float = 1.0) -> 
     return h_arr + float(alpha) * v_arr
 
 
-def compute_conceptor_matrix(acts: np.ndarray, aperture: float = 2.0) -> np.ndarray:
+def compute_conceptor_matrix(
+    acts: np.ndarray,
+    aperture: float = 2.0,
+    center: bool = True,
+) -> np.ndarray:
     """Compute regularized Conceptor projection matrix C = R (R + alpha^-2 I)^-1."""
     if aperture <= 0.0:
         raise ValueError("aperture must be positive")
     x = np.asarray(acts, dtype=np.float64)
     if x.ndim != 2 or x.shape[0] == 0:
         raise ValueError("acts must be non-empty 2D array")
+    if center and x.shape[0] > 1:
+        x = x - x.mean(axis=0, keepdims=True)
     r_mat = (x.T @ x) / float(x.shape[0])
     reg = (1.0 / (float(aperture) ** 2)) * np.eye(r_mat.shape[0], dtype=np.float64)
     c_mat = r_mat @ np.linalg.inv(r_mat + reg)
@@ -61,11 +67,13 @@ class ResidualSteeringHook:
         c_pos: np.ndarray | None = None,
         c_neg: np.ndarray | None = None,
         alpha: float = 1.0,
+        last_token_only: bool = True,
     ) -> None:
         self.vector = vector
         self.c_pos = c_pos
         self.c_neg = c_neg
         self.alpha = alpha
+        self.last_token_only = last_token_only
         self._handle = None
 
     def attach(self, module) -> "ResidualSteeringHook":
@@ -74,15 +82,25 @@ class ResidualSteeringHook:
         def _hook(_mod, _inp, output):
             hidden = output[0] if isinstance(output, tuple) else output
             device, dtype = hidden.device, hidden.dtype
+            target = hidden[:, -1:, :] if (self.last_token_only and hidden.ndim == 3) else hidden
             if self.c_pos is not None and self.c_neg is not None:
                 cp = torch.as_tensor(self.c_pos, device=device, dtype=dtype)
                 cn = torch.as_tensor(self.c_neg, device=device, dtype=dtype)
-                steered = hidden + self.alpha * ((hidden @ cp.T) - (hidden @ cn.T))
+                delta = self.alpha * ((target @ cp.T) - (target @ cn.T))
             elif self.vector is not None:
                 vec = torch.as_tensor(self.vector, device=device, dtype=dtype)
-                steered = hidden + self.alpha * vec
+                delta = self.alpha * vec
             else:
+                delta = None
+
+            if delta is None:
                 steered = hidden
+            elif self.last_token_only and hidden.ndim == 3:
+                steered = hidden.clone()
+                steered[:, -1:, :] = target + delta
+            else:
+                steered = hidden + delta
+
             if isinstance(output, tuple):
                 return (steered, *output[1:])
             return steered

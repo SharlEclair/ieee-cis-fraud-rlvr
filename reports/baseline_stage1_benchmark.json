@@ -101,21 +101,27 @@
         }
       },
       "grey_zone_rate": 0.028997426577879182
+    },
+    "val_tuned_thresholds": {
+      "tau_f1": 0.15,
+      "val_f1_at_tau": 0.5688,
+      "tau_net_dollars": 0.2,
+      "val_net_saved_at_tau": 114545.94
     }
   },
   "orca_conformal_stream": {
-    "alpha_fp_target": 0.01,
-    "static_tau_block": 0.3,
-    "final_orca_tau_block": 0.30026695066848635,
-    "static_fpr": 0.006928980538782613,
-    "orca_fpr": 0.006918623318246315,
-    "static_dollar_recall": 0.3580342164760612,
-    "orca_dollar_recall": 0.35782513612999567,
+    "alpha_fp_target": 0.005,
+    "static_tau_block": 0.2919437267491593,
+    "final_orca_tau_block": 0.31151762096165825,
+    "static_fpr": 0.007250054375407816,
+    "orca_fpr": 0.006939337759318909,
+    "static_dollar_recall": 0.3633004671554126,
+    "orca_dollar_recall": 0.3551594459695828,
     "orca_review_rate": 0.013602040306045907
   },
   "rlvr_jsonl_counts": {
     "rlvr_train": 5000,
-    "rlvr_train_injected": 600,
+    "rlvr_train_injected": 800,
     "rlvr_val": 1295,
     "rlvr_test_id": 1603,
     "rlvr_test_drift": 1093,
