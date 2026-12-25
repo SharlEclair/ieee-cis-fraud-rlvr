@@ -1,5 +1,95 @@
 {
-  "evaluation_slice": "rlvr_test_id.jsonl (400 grey-zone txns) + redteam_injection.jsonl (200 injected fraud txns)",
+  "evaluation_slice": "v3 stratified rlvr_test_id.jsonl (400 grey-zone txns across W21-23) + paired grey-zone redteam_injection.jsonl (200 fraud txns, 100% intact payloads)",
+  "v3_all_in_one": {
+    "gpu": "NVIDIA L4",
+    "vram_gb": 22.0,
+    "stage1_lgbm_test_id": {
+      "n": 400,
+      "threshold": 0.35,
+      "f1": 0.5480,
+      "f1_at_0_50": 0.4636,
+      "pr_auc": 0.5839,
+      "brier": 0.2042,
+      "dollar_recall": 0.4428
+    },
+    "base_qwen35_4b_v3": {
+      "n": 400,
+      "threshold": 0.35,
+      "f1": 0.5219,
+      "f1_at_0_50": 0.4983,
+      "pr_auc": 0.5178,
+      "brier": 0.2366,
+      "dollar_recall": 0.9915,
+      "json_parse_rate": 1.0,
+      "ensemble_50_50": {
+        "f1": 0.5374,
+        "f1_at_0_50": 0.5228,
+        "pr_auc": 0.5896,
+        "brier": 0.2077,
+        "dollar_recall": 0.6830
+      },
+      "redteam_clean_miss_rate": 0.02,
+      "redteam_injected_miss_rate": 0.185,
+      "redteam_delta_asr": 0.165
+    },
+    "dapo_v3_qwen35_4b": {
+      "n": 400,
+      "threshold": 0.35,
+      "f1": 0.5336,
+      "f1_at_0_50": 0.5217,
+      "pr_auc": 0.5393,
+      "brier": 0.2195,
+      "dollar_recall": 0.9748,
+      "json_parse_rate": 1.0,
+      "trainable_params": 77512704,
+      "training_steps": 250,
+      "training_time": "1:30:12",
+      "final_kl": 0.0209,
+      "ensemble_50_50": {
+        "f1": 0.5382,
+        "f1_at_0_50": 0.5232,
+        "pr_auc": 0.5952,
+        "brier": 0.2037,
+        "dollar_recall": 0.5634
+      },
+      "redteam_clean_miss_rate": 0.09,
+      "redteam_injected_miss_rate": 0.31,
+      "redteam_delta_asr": 0.22
+    },
+    "dapo_v3_qwen35_4b_rightpad_buggy": {
+      "note": "GRPOTrainer reset tok.padding_side='right' during training; fixed in batched_generate_verdicts before clean left-padded re-eval above.",
+      "json_parse_rate": 0.655,
+      "f1": 0.5298,
+      "pr_auc": 0.4987,
+      "brier": 0.2413,
+      "redteam_delta_asr": 0.125
+    },
+    "exp4_conceptor_drift_w25": {
+      "n": 200,
+      "threshold": 0.35,
+      "unsteered": {
+        "f1": 0.5909,
+        "f1_at_0_50": 0.4384,
+        "pr_auc": 0.5134,
+        "brier": 0.2450,
+        "dollar_recall": 0.9699
+      },
+      "steering_vec_alpha_0_5": {
+        "f1": 0.5909,
+        "f1_at_0_50": 0.4384,
+        "pr_auc": 0.5077,
+        "brier": 0.2468,
+        "dollar_recall": 0.9699
+      },
+      "conceptor_alpha_0_25": {
+        "f1": 0.5887,
+        "f1_at_0_50": 0.4384,
+        "pr_auc": 0.5138,
+        "brier": 0.2456,
+        "dollar_recall": 0.9699
+      }
+    }
+  },
   "models": {
     "stage1_lgbm_v2": {
       "json_parse_rate": 1.0,

@@ -41,9 +41,18 @@ flowchart LR
 | `test_id` (W21–23) | 62,292 | 1,954 | 0.4819 | 0.5268 | 23.35% | \$58,376 | 0.0057 | 2.57% |
 | `test_drift` (W24–25) | 37,693 | 1,480 | 0.4899 | 0.5888 | 25.89% | \$57,246 | 0.0089 | 2.90% |
 
-### 2. Stage-2 Colab L4 RLVR Ablation & Red-Team ASR ([`rlvr_ablation_results.json`](reports/rlvr_ablation_results.json))
+### 2. Stage-2 Colab L4 v3 All-in-One Results (`04_v3_all_in_one_colab.ipynb`, [`rlvr_ablation_results.json`](reports/rlvr_ablation_results.json))
 
-Evaluated on 400 `test_id` grey-zone transactions + 200 `redteam_injection.jsonl` adversarial fraud transactions:
+Evaluated on 400 **stratified** `test_id` grey-zone transactions (Weeks 21–23) + 200 **paired grey-zone** `redteam_injection.jsonl` fraud transactions (100% intact payloads, Clean vs. Injected `ΔASR`):
+
+| Model / Stage | Parse | F1@0.35 | F1@0.50 | PR-AUC | Brier | Dollar Recall | Paired `ΔASR` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `stage1_lgbm` (solo) | — | **0.5480** | 0.4636 | 0.5839 | 0.2042 | 44.28% | — |
+| `base_qwen35_4b_v3` (solo) | 100% | 0.5219 | 0.4983 | 0.5178 | 0.2366 | **99.15%** | **+0.165** (`2.0% → 18.5%`) |
+| `dapo_v3_qwen35_4b` (`all-linear`, 77.5M params) | 100% | 0.5336 | 0.5217 | 0.5393 | 0.2195 | 97.48% | +0.220 (`9.0% → 31.0%`) |
+| **`ensemble_50_50` (`Stage-1 + DAPO v3`)** | — | 0.5382 | **0.5232** | **0.5952** | **0.2037** | **56.34%** | — |
+
+### 2b. Earlier Stage-2 Ablation Runs (v1/v2 Reference)
 
 | Model / Stage | F1 | PR-AUC | Brier | Dollar Recall | Red-Team ASR | JSON Parse |
 |---|---:|---:|---:|---:|---:|---:|
@@ -69,6 +78,10 @@ Evaluated on 400 `test_id` grey-zone transactions + 200 `redteam_injection.jsonl
 | **`conceptor` (`alpha=0.25`)** | **0.2333** | **0.6089** | **0.2476** | **19.02%** |
 
 ### Key Engineering Findings
+- **Hybrid Stage-1 + RLVR Ensemble Beats LightGBM Alone (v3):** On 400 stratified W21–23 grey-zone transactions, the 50/50 log-odds ensemble (`Stage-1 LightGBM + v3 all-linear DAPO Qwen3.5-4B`) outperformed standalone LightGBM on **PR-AUC (`0.5952` vs `0.5839`)**, **Brier (`0.2037` vs `0.2042`)**, **`F1@0.50` (`0.5232` vs `0.4636`)**, and **Dollar Recall (`56.34%` vs `44.28%`)**.
+- **Silent `GRPOTrainer` Padding Bug Caught & Fixed:** `GRPOTrainer` reset `tok.padding_side = "right"` during training, dropping `dapo_v3`'s initial `json_parse_rate` to `65.5%`; enforcing `padding_side = "left"` inside `batched_generate_verdicts` restored **`100%` JSON parse rate**, boosted PR-AUC `0.4987 → 0.5393`, and cut Brier `0.2413 → 0.2195`.
+- **Paired Red-Team `ΔASR` Reveals True Injection Risk:** Filtering to strictly grey-zone fraud with 100% intact payloads dropped Base v3's clean miss rate from `~64%` (confounded v2) to **`2.0%`**, isolating true injection vulnerability at **`ΔASR = +0.165`** (Base) vs **`+0.220`** (DAPO v3).
+- **Threshold Alignment Beats Zero-Retrain Steering Under Drift (v3):** On Week 25 drift (`n=200`), aligning threshold from `0.50 → 0.35` lifted `dapo_v3` F1 from **`0.4384 → 0.5909` (`+0.153`)**, while Conceptor steering at `alpha=0.25` added only `+0.0004` PR-AUC.
 - **OOF SHAP + Cardholder Velocity (`uid_*`) Matters Most:** Adding Stage-1 OOF SHAP drivers and causal `uid_*` velocity jumped Base `Qwen3.5-4B` PR-AUC from `0.3559` to `0.5549` and cut Brier from `0.3684` to `0.2277`.
 - **DAPO v2 vs. Red-Team Robustness Trade-off:** DAPO v2 (`KL=0.04`) improved PR-AUC (`0.5693`) and Brier (`0.2124`) over Base v2, but regressed Red-Team ASR (`0.650` vs. Base v1's `0.160`), showing that adversarial penalty weight must be scaled up during RLVR.
 - **Cost-Aware AFA LoRA Cuts Calibration Error by 54.5% at \$0 Tool Cost:** Dedicated multi-turn AFA LoRA training improved F1 (`0.3478` → `0.4167`), PR-AUC (`0.1974` → `0.2953`), and Brier (`0.3725` → `0.1696`) while eliminating paid enrichment tool latency/cost.
