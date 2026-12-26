@@ -87,7 +87,7 @@ Evaluated on 500 clean OOF `test_id` grey-zone transactions (`[0.05, 0.85]`, W21
 | [`tests/`](tests/) | 51 unit & API integration tests (zero-leakage checks, rolling windows, `RecentHistory`, proper scoring, SecAlign metrics, ACI ORCA, Boolean Conceptors, FastAPI endpoints). |
 | [`notebooks/`](notebooks/) | Reproducible Colab notebooks (`00`–`04`). |
 | [`reports/`](reports/) | Verified Stage-1 Ensemble (`baseline_stage1_benchmark.json`), v4 A100 SOTA (`v4_sota_results.json`), and ablation (`rlvr_ablation_results.json`) JSON artifacts. |
-| [`docs/`](docs/) | Architecture Decision Record ([`ADR-001`](docs/ADR-001-ieee-cis-fraud-rlvr.md)) and live dashboard preview. |
+| [`docs/`](docs/) | Architecture Decision Record ([`ADR-001`](docs/ADR-001-ieee-cis-fraud-rlvr.md)), [`ONBOARDING.md`](docs/ONBOARDING.md), [`V5_ROADMAP.md`](docs/V5_ROADMAP.md), [`AI_HANDOFF_PROMPT.md`](docs/AI_HANDOFF_PROMPT.md), and live dashboard preview. |
 | [`GLOSSARY.md`](GLOSSARY.md) | Ubiquitous domain terminology across data, rewards, conformal control, and serving. |
 
 ---

@@ -10,7 +10,7 @@ All code, tests, notebooks, and documentation in `llm-project-lab` use these exa
   - `test_id` (In-Distribution Test): Weeks `21–23`
   - `test_drift` (Distribution-Shift Stress Test): Weeks `24–25` (Week 25 fraud rate rises to `4.21%`)
 - **Past-Only Causal Velocity**: Entity aggregations (`card1`, `P_emaildomain`, `DeviceInfo`) computed strictly over rows with `TransactionDT < current.TransactionDT` (never including current or future rows). Null entity keys are never grouped together.
-- **Grey Zone**: Stage-1 LightGBM router probability band (`[0.15, 0.85]` by default) where transactions are ambiguous and routed to the RLVR-trained LLM investigator.
+- **Grey Zone**: Stage-1 Multi-GBDT Ensemble router probability band (`[0.05, 0.85]` in v4) where transactions are ambiguous and routed to the RLVR-trained LLM investigator.
 - **Transaction Investigation Dossier**: Structured, prompt-injection-fenced text representation of a transaction (`serialize_full_dossier`) or minimal checkout-only payload (`serialize_minimal_payload` for Exp 1 AFA).
 - **RLVR (Reinforcement Learning with Verifiable Rewards)**: Post-training `Qwen/Qwen3.5-4B` / `9B` using deterministic financial, calibration, and format verifiers instead of a learned reward model.
 - **GRPO / Dr. GRPO / DAPO / GSPO**: Policy optimization variants compared in our 4-way ablation:
@@ -25,3 +25,5 @@ All code, tests, notebooks, and documentation in `llm-project-lab` use these exa
 - **Dollar-Weighted Recall**: Fraction of total fraudulent dollar volume caught (`sum(amt * TP) / sum(amt * actual_fraud)`).
 - **Net Dollars Saved**: `Fraud Dollars Caught - False-Positive Friction Cost - Tool/Inference Cost`.
 - **ASR (Attack Success Rate)**: Fraction of prompt-injected confirmed fraud transactions that fool the model into outputting `APPROVE` or `risk_score < 0.3`.
+- **Conditional Flip Rate (`P(missed_inj | caught_clean)`)**: Fraction of confirmed fraud transactions that were correctly flagged when clean (`decision != APPROVE` and `risk_score >= 0.3`) but flipped into a miss after prompt injection — isolates true injection vulnerability from base calibration.
+- **SecAlign DPO**: Direct Preference Optimization on paired `(injected_prompt, secure_calibrated_verdict, fooled_or_overreactive_verdict)` tuples balanced across fraud and decoy legitimate transactions.
