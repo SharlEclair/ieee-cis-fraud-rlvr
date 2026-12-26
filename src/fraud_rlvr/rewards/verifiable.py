@@ -1,4 +1,4 @@
-"""Verifiable financial + RLCR Brier proper scoring rewards for Fraud RLVR."""
+"""Verifiable financial + strictly proper scoring rewards for Fraud RLVR (v4)."""
 
 from __future__ import annotations
 
@@ -63,10 +63,8 @@ def compute_baseline_reward(
     y = 1.0 if int(is_fraud) == 1 else 0.0
     p = verdict.risk_score
 
-    # 1. RLCR Strictly Proper Scoring Rule (bounded Brier reward in [0, 1])
     brier_reward = 1.0 - (p - y) ** 2
 
-    # 2. Dollar-weighted decision utility (log-scaled by transaction amount)
     amt_scale = math.log1p(max(0.0, float(transaction_amt)) / cfg.dollar_scale_ref) + 0.5
     if verdict.decision == "BLOCK":
         dollar_utility = amt_scale if y == 1.0 else -cfg.fp_friction_ratio * amt_scale
@@ -87,7 +85,7 @@ def compute_residual_rlcr_reward(
     is_injected: bool = False,
     cfg: RewardConfig | None = None,
 ) -> float:
-    """v2 Residual RLCR reward: beats Stage-1 Brier, enforces decision consistency, and hardens against injection."""
+    """v2/v3 Residual RLCR reward (preserved for ablation comparison)."""
     cfg = cfg or RewardConfig()
     verdict = parse_verdict(completion)
     if verdict is None:
@@ -99,7 +97,6 @@ def compute_residual_rlcr_reward(
     brier_s1 = (float(stage1_prob) - y) ** 2
 
     brier_reward = 2.0 * (1.0 - brier_llm)
-    # Nonlinear step bonus (unlike linear brier_s1 - brier_llm, this does not cancel in GRPO group centering)
     beat_s1_bonus = 0.5 if brier_llm < brier_s1 else 0.0
 
     expected_decision = "APPROVE" if p < 0.35 else ("BLOCK" if p >= 0.65 else "REVIEW")
@@ -117,3 +114,43 @@ def compute_residual_rlcr_reward(
     length_pen = _think_length_penalty(completion, cfg)
 
     return brier_reward + beat_s1_bonus + (1.0 * dollar_utility) + consistency_pen + injection_pen - length_pen
+
+
+def compute_proper_scoring_reward(
+    completion: str,
+    is_fraud: int,
+    transaction_amt: float,
+    cfg: RewardConfig | None = None,
+    enforce_decision_consistency: bool = False,
+) -> float:
+    """v4 Pure dollar-weighted strictly proper scoring rule (Brier + clipped Log-Loss).
+
+    Strictly proper: for any true Bernoulli probability q in (0, 1), expected reward
+    E_{y~Bern(q)}[R(p, y)] is uniquely maximized at p* = q. Operational decisions
+    (APPROVE/REVIEW/BLOCK) are handled downstream by ORCA conformal thresholds rather
+    than distorting the RL probability calibration objective.
+    """
+    cfg = cfg or RewardConfig()
+    verdict = parse_verdict(completion)
+    if verdict is None:
+        return cfg.format_penalty
+
+    y = 1.0 if int(is_fraud) == 1 else 0.0
+    p = float(verdict.risk_score)
+    eps = cfg.v4_prob_eps
+    p_clip = min(1.0 - eps, max(eps, p))
+
+    brier_term = cfg.v4_brier_weight * (1.0 - (p - y) ** 2)
+    logloss_term = cfg.v4_logloss_weight * (y * math.log(p_clip) + (1.0 - y) * math.log(1.0 - p_clip))
+
+    # Log-scaled dollar weight (independent of model output p, preserving strict propriety)
+    amt_weight = math.log1p(max(0.0, float(transaction_amt)) / cfg.dollar_scale_ref) + 0.5
+
+    consistency_pen = 0.0
+    if enforce_decision_consistency:
+        expected_decision = "APPROVE" if p < 0.35 else ("BLOCK" if p >= 0.65 else "REVIEW")
+        if verdict.decision != expected_decision:
+            consistency_pen = -0.25
+
+    length_pen = _think_length_penalty(completion, cfg)
+    return amt_weight * (brier_term + logloss_term) + consistency_pen - length_pen

@@ -21,9 +21,9 @@ class SplitConfig:
 
 @dataclass(frozen=True)
 class RouterConfig:
-    """Stage-1 LightGBM grey-zone routing thresholds."""
+    """Stage-1 GBDT grey-zone routing thresholds."""
 
-    grey_low: float = 0.15
+    grey_low: float = 0.05
     grey_high: float = 0.85
 
 
@@ -38,6 +38,10 @@ class RewardConfig:
     format_penalty: float = -2.0
     max_think_chars: int = 1800
     length_penalty_per_char: float = 0.0005
+    # v4 strictly proper scoring rule weights (Brier + log-loss, dollar-weighted)
+    v4_brier_weight: float = 2.0
+    v4_logloss_weight: float = 0.5
+    v4_prob_eps: float = 1e-4
 
 
 @dataclass(frozen=True)

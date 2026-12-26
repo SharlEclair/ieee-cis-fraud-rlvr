@@ -163,29 +163,22 @@ class FraudInvestigatorEngine:
         stage1_route: Stage1Route,
         used_tools: set[str],
     ) -> FraudVerdict:
-        risk = float(req.stage1_prob)
-        signals: list[str] = []
+        # Preserve calibrated Stage-1 probability directly (no ad-hoc uncalibrated heuristic boosts)
+        risk = max(0.001, min(0.999, float(req.stage1_prob)))
+        signals: list[str] = [f"stage1_prob={req.stage1_prob:.3f}"]
 
         if req.amt_to_card1_mean_ratio is not None and req.amt_to_card1_mean_ratio >= 3.0:
-            risk += 0.12
-            signals.append(f"amt_to_card1_mean_ratio={req.amt_to_card1_mean_ratio:.2f}")
+            signals.append(f"amt_to_card1_mean_ratio={req.amt_to_card1_mean_ratio:.2f}x")
         if req.amt_to_uid_mean_ratio is not None and req.amt_to_uid_mean_ratio >= 3.0:
-            risk += 0.10
-            signals.append(f"amt_to_uid_mean_ratio={req.amt_to_uid_mean_ratio:.2f}")
+            signals.append(f"amt_to_uid_mean_ratio={req.amt_to_uid_mean_ratio:.2f}x")
         if req.card1_secs_since_prev is not None and req.card1_secs_since_prev < 120.0:
-            risk += 0.08
             signals.append(f"rapid_velocity={req.card1_secs_since_prev:.0f}s")
         if req.TransactionAmt >= 1000.0:
-            risk += 0.06
             signals.append(f"high_amt=${req.TransactionAmt:.2f}")
 
-        if not signals:
-            signals.append(f"stage1_prob={req.stage1_prob:.3f}")
-
-        risk = max(0.01, min(0.99, risk))
         decision = self.orca.decide_one(risk)
         rationale = (
-            f"Stage-1 route {stage1_route} (p={req.stage1_prob:.3f}); "
+            f"Stage-1 route {stage1_route} (calibrated p={req.stage1_prob:.3f}); "
             f"AFA tools={sorted(used_tools) if used_tools else 'skipped'}; "
             f"ORCA decision={decision} at tau_block={self.orca.tau_block:.3f}."
         )

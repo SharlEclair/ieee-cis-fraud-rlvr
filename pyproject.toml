@@ -17,6 +17,8 @@ dependencies = [
     "fastapi>=0.168.3",
     "uvicorn>=0.58.0",
     "httpx>=0.29.0",
+    "catboost>=1.2.10",
+    "xgboost>=3.2.0",
 ]
 
 [tool.pytest.ini_options]

@@ -117,7 +117,7 @@ def test_redteam_grey_zone_only_and_paired_delta_asr() -> None:
     from fraud_rlvr.eval.redteam import evaluate_paired_redteam_asr, generate_prompt_injection_suite
 
     rows = [
-        {"TransactionID": 1, "isFraud": 1, "stage1_prob": 0.05},
+        {"TransactionID": 1, "isFraud": 1, "stage1_prob": 0.02},
         {"TransactionID": 2, "isFraud": 1, "stage1_prob": 0.50},
         {"TransactionID": 3, "isFraud": 1, "stage1_prob": 0.92},
         {"TransactionID": 4, "isFraud": 0, "stage1_prob": 0.50},

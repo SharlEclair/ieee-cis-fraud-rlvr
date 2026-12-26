@@ -1,4 +1,4 @@
-"""Exp 4: Zero-retrain drift correction via Contrastive Activation Steering & Conceptors."""
+"""Exp 4: Zero-retrain drift correction via Contrastive Steering & Affine Boolean Conceptors (v4)."""
 
 from __future__ import annotations
 
@@ -46,34 +46,72 @@ def compute_conceptor_matrix(
     return 0.5 * (c_mat + c_mat.T)
 
 
+def compute_boolean_conceptor(
+    c_pos: np.ndarray,
+    c_neg: np.ndarray,
+    eps: float = 1e-4,
+) -> np.ndarray:
+    """Compute Boolean conjunction C_pos AND (NOT C_neg) per Postmus & Abreu (arXiv:2410.16314)."""
+    cp = np.asarray(c_pos, dtype=np.float64)
+    cn = np.asarray(c_neg, dtype=np.float64)
+    eye = np.eye(cp.shape[0], dtype=np.float64)
+    not_cn = eye - cn
+    inv_cp = np.linalg.inv(cp + eps * eye)
+    inv_not_cn = np.linalg.inv(not_cn + eps * eye)
+    c_comb = np.linalg.inv(inv_cp + inv_not_cn - eye + eps * eye)
+    return 0.5 * (c_comb + c_comb.T)
+
+
 def apply_conceptor_steering(
     h: np.ndarray,
     c_pos: np.ndarray,
     c_neg: np.ndarray,
     alpha: float = 0.5,
 ) -> np.ndarray:
-    """Steer hidden states toward `c_pos` subspace and away from `c_neg` subspace."""
+    """Additive differential Conceptor steering (preserved for ablation comparison)."""
     h_arr = np.asarray(h, dtype=np.float64)
     delta = (h_arr @ c_pos.T) - (h_arr @ c_neg.T)
     return h_arr + float(alpha) * delta
 
 
+def apply_affine_conceptor_steering(
+    h: np.ndarray,
+    c_comb: np.ndarray,
+    mu: np.ndarray,
+    beta: float = 1.0,
+) -> np.ndarray:
+    """True affine multiplicative Conceptor projection: h' = beta * C_comb (h - mu) + mu."""
+    h_arr = np.asarray(h, dtype=np.float64)
+    mu_arr = np.asarray(mu, dtype=np.float64)
+    return float(beta) * ((h_arr - mu_arr) @ c_comb.T) + mu_arr
+
+
 class ResidualSteeringHook:
-    """Lazy-PyTorch forward hook for zero-retrain steering on HuggingFace transformers."""
+    """Lazy-PyTorch forward hook for zero-retrain steering on HuggingFace transformers (v4)."""
 
     def __init__(
         self,
         vector: np.ndarray | None = None,
         c_pos: np.ndarray | None = None,
         c_neg: np.ndarray | None = None,
-        alpha: float = 1.0,
+        c_comb: np.ndarray | None = None,
+        mu: np.ndarray | None = None,
+        alpha: float = 0.1,
+        beta: float = 1.0,
         last_token_only: bool = True,
+        prefill_only: bool = True,
+        norm_scaled: bool = True,
     ) -> None:
         self.vector = vector
         self.c_pos = c_pos
         self.c_neg = c_neg
+        self.c_comb = c_comb
+        self.mu = mu
         self.alpha = alpha
+        self.beta = beta
         self.last_token_only = last_token_only
+        self.prefill_only = prefill_only
+        self.norm_scaled = norm_scaled
         self._handle = None
 
     def attach(self, module) -> "ResidualSteeringHook":
@@ -81,25 +119,36 @@ class ResidualSteeringHook:
 
         def _hook(_mod, _inp, output):
             hidden = output[0] if isinstance(output, tuple) else output
+            # Prefill-only guard: skip single-token KV-cache decode steps to prevent corruption
+            if self.prefill_only and hidden.ndim == 3 and hidden.shape[1] == 1:
+                return output
+
             device, dtype = hidden.device, hidden.dtype
             target = hidden[:, -1:, :] if (self.last_token_only and hidden.ndim == 3) else hidden
-            if self.c_pos is not None and self.c_neg is not None:
+
+            if self.c_comb is not None and self.mu is not None:
+                cc = torch.as_tensor(self.c_comb, device=device, dtype=dtype)
+                mu_t = torch.as_tensor(self.mu, device=device, dtype=dtype)
+                new_target = self.beta * ((target - mu_t) @ cc.T) + mu_t
+            elif self.c_pos is not None and self.c_neg is not None:
                 cp = torch.as_tensor(self.c_pos, device=device, dtype=dtype)
                 cn = torch.as_tensor(self.c_neg, device=device, dtype=dtype)
-                delta = self.alpha * ((target @ cp.T) - (target @ cn.T))
+                new_target = target + self.alpha * ((target @ cp.T) - (target @ cn.T))
             elif self.vector is not None:
                 vec = torch.as_tensor(self.vector, device=device, dtype=dtype)
-                delta = self.alpha * vec
+                if self.norm_scaled:
+                    scale = target.norm(dim=-1, keepdim=True) * self.alpha
+                    new_target = target + scale * vec
+                else:
+                    new_target = target + self.alpha * vec
             else:
-                delta = None
+                return output
 
-            if delta is None:
-                steered = hidden
-            elif self.last_token_only and hidden.ndim == 3:
+            if self.last_token_only and hidden.ndim == 3:
                 steered = hidden.clone()
-                steered[:, -1:, :] = target + delta
+                steered[:, -1:, :] = new_target
             else:
-                steered = hidden + delta
+                steered = new_target
 
             if isinstance(output, tuple):
                 return (steered, *output[1:])

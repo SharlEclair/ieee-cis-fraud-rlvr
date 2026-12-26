@@ -1,130 +1,189 @@
 {
+  "version": "v4",
   "splits": {
     "train_rows": 434176,
     "val_rows": 56379,
     "test_id_rows": 62292,
     "test_drift_rows": 37693
   },
-  "stage1_lightgbm": {
+  "stage1_ensemble": {
     "val": {
       "n": 56379,
       "n_fraud": 1977,
-      "f1": 0.5016169601149838,
-      "pr_auc": 0.6071461355405895,
-      "fpr": 0.001985221131576045,
-      "dollar_recall": 0.31906314604822467,
-      "caught_fraud_usd": 100478.56,
+      "f1": 0.5349462365591398,
+      "pr_auc": 0.5993849000612215,
+      "fpr": 0.003731480460277196,
+      "dollar_recall": 0.38517849600178106,
+      "caught_fraud_usd": 121299.43899999998,
       "total_fraud_usd": 314917.474,
-      "net_dollars_saved": 95976.4736,
-      "brier": 0.020779065709822006,
-      "ece": 0.008192739422664793,
+      "net_dollars_saved": 109279.70679999999,
+      "brier": 0.0198716960336888,
+      "ece": 4.146934142150991e-06,
       "weekly": {
         "18": {
-          "f1": 0.5620300751879699,
-          "fpr": 0.0020506178835464897,
-          "dollar_recall": 0.3459201498140146,
-          "net_dollars_saved": 37960.0432
+          "f1": 0.5830388692579506,
+          "fpr": 0.0040472721385785984,
+          "dollar_recall": 0.41616421053831204,
+          "net_dollars_saved": 44307.91
         },
         "19": {
-          "f1": 0.4947245017584994,
-          "fpr": 0.0017259618061355158,
-          "dollar_recall": 0.32430832888023736,
-          "net_dollars_saved": 32985.72485
+          "f1": 0.5406593406593406,
+          "fpr": 0.002950837926618785,
+          "dollar_recall": 0.38427669421561983,
+          "net_dollars_saved": 36154.092899999996
         },
         "20": {
-          "f1": 0.4341801385681293,
-          "fpr": 0.0021775544388609714,
-          "dollar_recall": 0.28072803802707913,
-          "net_dollars_saved": 25030.705550000006
+          "f1": 0.47109207708779444,
+          "fpr": 0.0041876046901172526,
+          "dollar_recall": 0.3486739411170534,
+          "net_dollars_saved": 28817.7039
         }
       },
-      "grey_zone_rate": 0.022969545398109224
+      "roc_auc": 0.93220926727734,
+      "grey_zone_rate": 0.09090264105429327
     },
     "test_id": {
       "n": 62292,
       "n_fraud": 1954,
-      "f1": 0.48186714542190306,
-      "pr_auc": 0.5268174801802301,
-      "fpr": 0.0026517285955782424,
-      "dollar_recall": 0.23345491578868785,
-      "caught_fraud_usd": 64489.578,
+      "f1": 0.5217105263157895,
+      "pr_auc": 0.5337022256495877,
+      "fpr": 0.004855977990652656,
+      "dollar_recall": 0.29515919865121903,
+      "caught_fraud_usd": 81534.76699999999,
       "total_fraud_usd": 276239.966,
-      "net_dollars_saved": 58376.13115,
-      "brier": 0.020210224990636766,
-      "ece": 0.0056550607869565814,
+      "net_dollars_saved": 61892.99414999999,
+      "brier": 0.02009633968394157,
+      "ece": 0.005234105555967853,
       "weekly": {
         "21": {
-          "f1": 0.5278654048370137,
-          "fpr": 0.0019246499542895637,
-          "dollar_recall": 0.23333558729697962,
-          "net_dollars_saved": 18842.5838
+          "f1": 0.5449275362318841,
+          "fpr": 0.004474811143723235,
+          "dollar_recall": 0.2874435214197695,
+          "net_dollars_saved": 18216.211600000002
         },
         "22": {
-          "f1": 0.4787363304981774,
-          "fpr": 0.0031694897641068275,
-          "dollar_recall": 0.29978541042689455,
-          "net_dollars_saved": 23743.2482
+          "f1": 0.513215859030837,
+          "fpr": 0.005715473345110672,
+          "dollar_recall": 0.3295188471073771,
+          "net_dollars_saved": 20099.8666
         },
         "23": {
-          "f1": 0.4411473788328388,
-          "fpr": 0.00290511595844207,
-          "dollar_recall": 0.1763807820258141,
-          "net_dollars_saved": 15790.299149999995
+          "f1": 0.5068368277119416,
+          "fpr": 0.00443153281796248,
+          "dollar_recall": 0.2722396837494005,
+          "net_dollars_saved": 23576.915950000006
         }
       },
-      "grey_zone_rate": 0.025733641559108712
+      "roc_auc": 0.9157529523296484,
+      "grey_zone_rate": 0.10095999486290375
     },
     "test_drift": {
       "n": 37693,
       "n_fraud": 1480,
-      "f1": 0.4898918664786084,
-      "pr_auc": 0.5887820960452997,
-      "fpr": 0.003479413470300721,
-      "dollar_recall": 0.2588762894505467,
-      "caught_fraud_usd": 62148.100999999995,
+      "f1": 0.5587982832618026,
+      "pr_auc": 0.5666905862917445,
+      "fpr": 0.005495264131665424,
+      "dollar_recall": 0.3731955406802967,
+      "caught_fraud_usd": 89592.57800000001,
       "total_fraud_usd": 240068.72600000002,
-      "net_dollars_saved": 57245.675149999995,
-      "brier": 0.023559936902980527,
-      "ece": 0.00886606805889538,
+      "net_dollars_saved": 73358.59975000001,
+      "brier": 0.02370760043552328,
+      "ece": 0.006298966611767623,
       "weekly": {
         "24": {
-          "f1": 0.5042174320524836,
-          "fpr": 0.003384006663890046,
-          "dollar_recall": 0.2820137432075448,
-          "net_dollars_saved": 27930.3616
+          "f1": 0.5609756097560976,
+          "fpr": 0.004841732611411912,
+          "dollar_recall": 0.37344783834809026,
+          "net_dollars_saved": 34690.34455
         },
         "25": {
-          "f1": 0.47547169811320755,
-          "fpr": 0.003587180241105557,
-          "dollar_recall": 0.23923749717678483,
-          "net_dollars_saved": 29315.313550000003
+          "f1": 0.55668358714044,
+          "fpr": 0.006233460746839165,
+          "dollar_recall": 0.37298139345644954,
+          "net_dollars_saved": 38668.2552
         }
       },
-      "grey_zone_rate": 0.028997426577879182
+      "roc_auc": 0.9128481092723906,
+      "grey_zone_rate": 0.1265221659194015
     },
     "val_tuned_thresholds": {
-      "tau_f1": 0.15,
-      "val_f1_at_tau": 0.5688,
-      "tau_net_dollars": 0.2,
-      "val_net_saved_at_tau": 114545.94
+      "tau_f1": 0.3,
+      "val_f1_at_tau": 0.5817,
+      "tau_net_dollars": 0.275,
+      "val_net_saved_at_tau": 122684.98
+    }
+  },
+  "stage1_components": {
+    "val": {
+      "lgbm": {
+        "roc_auc": 0.9347,
+        "pr_auc": 0.6324,
+        "brier": 0.0203
+      },
+      "catboost": {
+        "roc_auc": 0.8899,
+        "pr_auc": 0.5234,
+        "brier": 0.0227
+      },
+      "xgboost": {
+        "roc_auc": 0.92,
+        "pr_auc": 0.5816,
+        "brier": 0.0214
+      }
+    },
+    "test_id": {
+      "lgbm": {
+        "roc_auc": 0.9156,
+        "pr_auc": 0.5597,
+        "brier": 0.0194
+      },
+      "catboost": {
+        "roc_auc": 0.8789,
+        "pr_auc": 0.4913,
+        "brier": 0.021
+      },
+      "xgboost": {
+        "roc_auc": 0.9083,
+        "pr_auc": 0.5332,
+        "brier": 0.02
+      }
+    },
+    "test_drift": {
+      "lgbm": {
+        "roc_auc": 0.918,
+        "pr_auc": 0.5972,
+        "brier": 0.0236
+      },
+      "catboost": {
+        "roc_auc": 0.888,
+        "pr_auc": 0.5108,
+        "brier": 0.0256
+      },
+      "xgboost": {
+        "roc_auc": 0.9131,
+        "pr_auc": 0.5714,
+        "brier": 0.0239
+      }
     }
   },
   "orca_conformal_stream": {
     "alpha_fp_target": 0.005,
-    "static_tau_block": 0.2919437267491593,
-    "final_orca_tau_block": 0.31151762096165825,
-    "static_fpr": 0.007250054375407816,
-    "orca_fpr": 0.006939337759318909,
-    "static_dollar_recall": 0.3633004671554126,
-    "orca_dollar_recall": 0.3551594459695828,
-    "orca_review_rate": 0.013602040306045907
+    "static_tau_block": 0.49456521739130443,
+    "final_orca_tau_block": 0.5210154761904765,
+    "final_orca_alpha_t": 0.004122293540997237,
+    "static_fpr": 0.0073432693602344876,
+    "orca_fpr": 0.005095752503858065,
+    "static_dollar_recall": 0.3839970158782452,
+    "orca_dollar_recall": 0.3114386577090591,
+    "orca_review_rate": 0.041746261939290895
   },
   "rlvr_jsonl_counts": {
-    "rlvr_train": 5000,
-    "rlvr_train_injected": 800,
-    "rlvr_val": 1295,
-    "rlvr_test_id": 1603,
-    "rlvr_test_drift": 1093,
-    "redteam_injection": 200
+    "rlvr_train": 6000,
+    "rlvr_train_injected": 1200,
+    "rlvr_val": 1500,
+    "rlvr_test_id": 2000,
+    "rlvr_test_drift": 1500,
+    "redteam_injection": 200,
+    "recent_history_populated": 10085
   }
 }

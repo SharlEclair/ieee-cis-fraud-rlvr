@@ -22,7 +22,7 @@ def test_health_endpoint() -> None:
 def test_investigate_legit_fast_approve() -> None:
     payload = {
         "TransactionAmt": 42.50,
-        "stage1_prob": 0.05,
+        "stage1_prob": 0.02,
         "ProductCD": "W",
         "card4": "visa",
         "card6": "debit",

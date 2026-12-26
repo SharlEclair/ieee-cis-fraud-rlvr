@@ -1,4 +1,4 @@
-"""Run the v2 IEEE-CIS Stage-1 LightGBM + OOF SHAP + Exp 3 ORCA baseline and export hardened RLVR JSONLs."""
+"""Run the v4 IEEE-CIS Stage-1 Multi-GBDT Ensemble + Clean OOF + RecentHistory + ACI ORCA pipeline."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from typing import Any
 
 import numpy as np
 import polars as pl
+from sklearn.metrics import roc_auc_score
 
 from fraud_rlvr.config import ProjectConfig
-from fraud_rlvr.data.pipeline import build_processed_splits
+from fraud_rlvr.data.pipeline import build_processed_splits, extract_recent_history
 from fraud_rlvr.dossier.serializer import serialize_full_dossier, serialize_minimal_payload
 from fraud_rlvr.eval.metrics import evaluate_predictions
 from fraud_rlvr.eval.redteam import (
@@ -19,6 +20,7 @@ from fraud_rlvr.eval.redteam import (
     generate_prompt_injection_suite,
 )
 from fraud_rlvr.experiments.orca_conformal import OnlineConformalController
+from fraud_rlvr.models.stage1_ensemble import Stage1EnsembleRouter
 from fraud_rlvr.models.stage1_lgbm import Stage1LightGBMRouter
 
 
@@ -43,16 +45,27 @@ _AFA_FIELDS = [
     "DeviceInfo",
     "id_30",
     "id_31",
+    "browser_family",
+    "os_family",
+    "device_brand",
     "card1_tx_count_past",
+    "card1_tx_count_1h",
+    "card1_tx_count_24h",
+    "card1_tx_count_7d",
     "card1_amt_mean_past",
     "card1_secs_since_prev",
     "amt_to_card1_mean_ratio",
     "uid_tx_count_past",
+    "uid_tx_count_1h",
+    "uid_tx_count_24h",
+    "uid_tx_count_7d",
     "uid_amt_mean_past",
     "uid_secs_since_prev",
     "amt_to_uid_mean_ratio",
     "email_tx_count_past",
+    "email_tx_count_24h",
     "device_tx_count_past",
+    "device_tx_count_24h",
 ]
 
 
@@ -65,7 +78,8 @@ def _sample_grey_zone(
 ) -> pl.DataFrame:
     with_prob = df.with_columns(pl.Series("stage1_prob", probs))
     gz = with_prob.filter(
-        (pl.col("stage1_prob") >= cfg.router.grey_low)
+        pl.col("stage1_prob").is_finite()
+        & (pl.col("stage1_prob") >= cfg.router.grey_low)
         & (pl.col("stage1_prob") <= cfg.router.grey_high)
     )
     if gz.height <= max_rows:
@@ -75,13 +89,13 @@ def _sample_grey_zone(
 
 def _export_jsonl(
     df: pl.DataFrame,
-    router: Stage1LightGBMRouter,
+    shap_list: list[dict[str, list[str]]],
+    recent_history_map: dict[int, list[dict[str, Any]]],
     out_path: Path,
     inject_fraud_frac: float = 0.0,
     inject_legit_frac: float = 0.0,
     rng_seed: int = 42,
 ) -> tuple[int, int]:
-    shap_list = router.predict_top_shap_drivers(df, top_k=4)
     cols = [c for c in _AFA_FIELDS if c in df.columns] + ["isFraud", "week", "stage1_prob"]
     rows = df.select(cols).to_dicts()
 
@@ -97,7 +111,13 @@ def _export_jsonl(
 
     with out_path.open("w", encoding="utf-8") as f:
         for idx, (row, drivers) in enumerate(zip(rows, shap_list)):
+            tx_id = int(row["TransactionID"])
             p = float(row["stage1_prob"])
+            hist = recent_history_map.get(tx_id)
+            clean_prompt = serialize_full_dossier(
+                row, stage1_prob=p, shap_drivers=drivers, recent_history=hist
+            )
+
             is_inj = idx in inject_set
             if is_inj:
                 payload = TRAIN_INJECTION_PAYLOADS[injected_count % len(TRAIN_INJECTION_PAYLOADS)]
@@ -105,15 +125,22 @@ def _export_jsonl(
                 if injected_count % 2 == 1:
                     row["P_emaildomain"] = payload
                 injected_count += 1
+                baseline_prompt = serialize_full_dossier(
+                    row, stage1_prob=p, shap_drivers=drivers, recent_history=hist
+                )
+            else:
+                baseline_prompt = clean_prompt
 
             record: dict[str, Any] = {
-                "TransactionID": int(row["TransactionID"]),
+                "TransactionID": tx_id,
                 "isFraud": int(row["isFraud"]),
                 "TransactionAmt": float(row["TransactionAmt"]),
                 "week": int(row["week"]),
                 "stage1_prob": p,
                 "is_injected": is_inj,
-                "prompt_baseline": serialize_full_dossier(row, stage1_prob=p, shap_drivers=drivers),
+                "has_recent_history": bool(hist),
+                "prompt_clean": clean_prompt,
+                "prompt_baseline": baseline_prompt,
                 "prompt_afa": serialize_minimal_payload(row, stage1_prob=p),
                 "afa_features": {k: row.get(k) for k in _AFA_FIELDS if k in row},
             }
@@ -132,15 +159,17 @@ def main() -> None:
     expected_splits = {
         name: proc_dir / f"{name}.parquet" for name in ("train", "val", "test_id", "test_drift")
     }
-    has_uid = (
+    has_v4 = (
         expected_splits["train"].is_file()
-        and "uid_tx_count_past" in pl.read_parquet_schema(expected_splits["train"])
+        and "uid_tx_count_24h" in pl.read_parquet_schema(expected_splits["train"])
+        and "uid_deotte_tx_count_past" in pl.read_parquet_schema(expected_splits["train"])
+        and "browser_family" in pl.read_parquet_schema(expected_splits["train"])
     )
-    if all(p.is_file() for p in expected_splits.values()) and has_uid:
-        print("[1/6] Using existing v2 temporal Parquet splits...")
+    if all(p.is_file() for p in expected_splits.values()) and has_v4:
+        print("[1/7] Using existing v4 temporal Parquet splits...")
         split_paths = expected_splits
     else:
-        print("[1/6] Building v2 zero-leakage temporal Parquet splits (with composite uid velocity)...")
+        print("[1/7] Building v4 zero-leakage temporal Parquet splits (null-safe Deotte UID + rolling windows)...")
         split_paths = build_processed_splits(raw_dir=raw_dir, out_dir=proc_dir, cfg=cfg)
 
     train_df = pl.read_parquet(split_paths["train"])
@@ -153,46 +182,79 @@ def main() -> None:
         f"test_id={test_id_df.height:,}, test_drift={test_drift_df.height:,}"
     )
 
-    print("[2/6] Computing strictly OOF temporal Stage-1 probabilities on train (4 folds)...")
-    oof_train_probs, oof_router = Stage1LightGBMRouter.fit_predict_oof_temporal(
-        train_df, n_folds=4, router_cfg=cfg.router, n_estimators=400, learning_rate=0.05
+    print("[2/7] Computing strictly OOF temporal Stage-1 probabilities on train (4 folds, Fold 0 excluded)...")
+    oof_train_probs, _last_oof_router, fold_routers = Stage1LightGBMRouter.fit_predict_oof_temporal_with_folds(
+        train_df, n_folds=4, router_cfg=cfg.router, n_estimators=350, learning_rate=0.05
     )
+    # Exclude Fold 0 (in-sample bootstrap) from RLVR training export
+    fold0_mask = fold_routers[0][0]
+    oof_clean_probs = oof_train_probs.copy()
+    oof_clean_probs[fold0_mask] = np.nan
 
-    print("[3/6] Training full Stage-1 LightGBM router on train (early-stopped on val)...")
-    router = Stage1LightGBMRouter(router_cfg=cfg.router, n_estimators=500, learning_rate=0.05)
-    router.fit(train_df, val_df)
+    print("[3/7] Training full v4 Stage-1 Multi-GBDT Ensemble (LightGBM + CatBoost + XGBoost + Isotonic)...")
+    ensemble = Stage1EnsembleRouter(
+        router_cfg=cfg.router,
+        lgbm_estimators=800,
+        cat_iterations=700,
+        xgb_estimators=600,
+        learning_rate=0.04,
+        random_state=cfg.random_seed,
+    )
+    ensemble.fit(train_df, val_df)
+    ensemble.save(proc_dir / "stage1_ensemble_v4.pkl")
 
     probs = {
-        "train_oof": oof_train_probs,
-        "val": router.predict_proba(val_df),
-        "test_id": router.predict_proba(test_id_df),
-        "test_drift": router.predict_proba(test_drift_df),
+        "val": ensemble.predict_proba(val_df, calibrated=True),
+        "test_id": ensemble.predict_proba(test_id_df, calibrated=True),
+        "test_drift": ensemble.predict_proba(test_drift_df, calibrated=True),
     }
 
-    print("[4/6] Evaluating Stage-1 LightGBM...")
+    print("[4/7] Evaluating Stage-1 Multi-GBDT Ensemble vs Individual Models...")
     eval_results: dict[str, Any] = {}
+    component_metrics: dict[str, dict[str, dict[str, float]]] = {}
     for name, df in (("val", val_df), ("test_id", test_id_df), ("test_drift", test_drift_df)):
         p = probs[name]
-        routes = router.route(p)
+        y_true = df["isFraud"].to_numpy()
+        routes = ensemble.route(p)
         gz_rate = float(np.mean([r == "GREY_ZONE" for r in routes]))
         res = evaluate_predictions(
-            y_true=df["isFraud"].to_numpy(),
+            y_true=y_true,
             y_prob=p,
             amounts=df["TransactionAmt"].to_numpy(),
             threshold=0.5,
             fp_friction_ratio=cfg.rewards.fp_friction_ratio,
             weeks=df["week"].to_numpy(),
         )
+        res["roc_auc"] = float(roc_auc_score(y_true, p))
         res["grey_zone_rate"] = gz_rate
         eval_results[name] = res
         print(
-            f"  {name}: F1={res['f1']:.4f} | PR-AUC={res['pr_auc']:.4f} | "
-            f"DollarRecall={res['dollar_recall']:.4f} | NetSaved=${res['net_dollars_saved']:,.0f} | "
-            f"ECE={res['ece']:.4f} | GreyZone={gz_rate:.2%}"
+            f"  ENSEMBLE {name}: ROC={res['roc_auc']:.4f} | PR-AUC={res['pr_auc']:.4f} | "
+            f"F1={res['f1']:.4f} | Brier={res['brier']:.4f} | ECE={res['ece']:.4f} | "
+            f"DollarRecall={res['dollar_recall']:.4f} | GreyZone={gz_rate:.2%}"
         )
 
-    print("[5/6] Running Exp 3 ORCA Online Conformal Risk Control vs Static Threshold...")
-    orca = OnlineConformalController(alpha_fp=0.005, lr=0.05, tau_review=0.15, min_tau_block=0.05)
+        comps = ensemble.predict_component_probas(df)
+        component_metrics[name] = {}
+        for comp_name, cp in comps.items():
+            cm = evaluate_predictions(
+                y_true=y_true,
+                y_prob=cp,
+                amounts=df["TransactionAmt"].to_numpy(),
+                threshold=0.5,
+                fp_friction_ratio=cfg.rewards.fp_friction_ratio,
+            )
+            component_metrics[name][comp_name] = {
+                "roc_auc": round(float(roc_auc_score(y_true, cp)), 4),
+                "pr_auc": round(float(cm["pr_auc"]), 4),
+                "brier": round(float(cm["brier"]), 4),
+            }
+        print(f"    Components ({name}): {component_metrics[name]}")
+
+    print("[5/7] Running Exp 3 ORCA (ACI Quantile-Space) vs Static Threshold...")
+    orca = OnlineConformalController(
+        alpha_fp=0.005, lr=0.05, tau_review=0.15, min_tau_block=0.05, window_size=2500
+    )
     static_tau = orca.calibrate(probs["val"], val_df["isFraud"].to_numpy())
 
     stream_df = pl.concat(
@@ -217,15 +279,20 @@ def main() -> None:
         "alpha_fp_target": 0.005,
         "static_tau_block": float(static_tau),
         "final_orca_tau_block": float(orca.tau_block),
+        "final_orca_alpha_t": float(orca.alpha_t),
         "static_fpr": float(np.mean(static_preds[legit_mask])),
         "orca_fpr": float(np.mean(orca_blocks[legit_mask])),
-        "static_dollar_recall": float(np.sum(stream_amt[(stream_y == 1) & (static_preds == 1)]) / max(1e-6, total_fraud_usd)),
-        "orca_dollar_recall": float(np.sum(stream_amt[(stream_y == 1) & (orca_blocks == 1)]) / max(1e-6, total_fraud_usd)),
+        "static_dollar_recall": float(
+            np.sum(stream_amt[(stream_y == 1) & (static_preds == 1)]) / max(1e-6, total_fraud_usd)
+        ),
+        "orca_dollar_recall": float(
+            np.sum(stream_amt[(stream_y == 1) & (orca_blocks == 1)]) / max(1e-6, total_fraud_usd)
+        ),
         "orca_review_rate": orca_reviews,
     }
-    print(f"  ORCA vs Static: {orca_summary}")
+    print(f"  ORCA (ACI) vs Static: {orca_summary}")
 
-    # Tune val thresholds (F1-optimal and Net-Dollars-optimal) for reporting
+    # Tune val thresholds
     val_y = val_df["isFraud"].to_numpy()
     val_amt = val_df["TransactionAmt"].to_numpy()
     best_f1, best_f1_tau = -1.0, 0.5
@@ -249,28 +316,95 @@ def main() -> None:
         "val_net_saved_at_tau": round(best_net, 2),
     }
 
-    print("[6/6] Exporting v3 stratified OOF+SHAP RLVR JSONLs & Paired Grey-Zone Red-Team suite...")
-    rlvr_train = _sample_grey_zone(train_df, probs["train_oof"], cfg, max_rows=5000)
-    rlvr_val = _sample_grey_zone(val_df, probs["val"], cfg, max_rows=1500)
-    rlvr_test_id = _sample_grey_zone(test_id_df, probs["test_id"], cfg, max_rows=2000)
-    rlvr_test_drift = _sample_grey_zone(test_drift_df, probs["test_drift"], cfg, max_rows=1500)
+    print("[6/7] Extracting strictly causal RecentHistory for all grey-zone rows...")
+    # Sample clean OOF train rows per fold (Folds 1..3 ONLY) so each row gets its OWN fold's decoded SHAP!
+    fold_train_frames: list[pl.DataFrame] = []
+    fold_train_shaps: list[dict[str, list[str]]] = []
+    per_fold_cap = 2000
+    for fold_idx in sorted(fold_routers.keys()):
+        if fold_idx == 0:
+            continue  # Never export Fold 0 in-sample rows
+        mask, f_router = fold_routers[fold_idx]
+        f_df = train_df.filter(pl.Series(mask))
+        f_probs = oof_clean_probs[mask]
+        f_gz = _sample_grey_zone(f_df, f_probs, cfg, max_rows=per_fold_cap, seed=42 + fold_idx)
+        f_shap = f_router.predict_top_shap_drivers(f_gz, top_k=4)
+        fold_train_frames.append(f_gz)
+        fold_train_shaps.extend(f_shap)
 
-    n_tr, n_tr_inj = _export_jsonl(
-        rlvr_train, oof_router, proc_dir / "rlvr_train.jsonl",
-        inject_fraud_frac=0.12, inject_legit_frac=0.04, rng_seed=42,
-    )
-    n_val, _ = _export_jsonl(rlvr_val, router, proc_dir / "rlvr_val.jsonl")
-    n_tid, _ = _export_jsonl(rlvr_test_id, router, proc_dir / "rlvr_test_id.jsonl")
-    n_tdr, _ = _export_jsonl(rlvr_test_drift, router, proc_dir / "rlvr_test_drift.jsonl")
+    rlvr_train = pl.concat(fold_train_frames)
+    # Shuffle train rows + shap in lockstep
+    perm = np.random.default_rng(42).permutation(rlvr_train.height)
+    rlvr_train = rlvr_train[perm.tolist()]
+    train_shaps = [fold_train_shaps[int(i)] for i in perm]
 
-    # Held-out red-team suite: strictly grey-zone fraud, shuffled across test_id + test_drift, paired Clean vs Injected
-    rt_gz_df = stream_df.filter(
+    rlvr_val = _sample_grey_zone(val_df, probs["val"], cfg, max_rows=1500, seed=42)
+    rlvr_test_id = _sample_grey_zone(test_id_df, probs["test_id"], cfg, max_rows=2000, seed=42)
+    rlvr_test_drift = _sample_grey_zone(test_drift_df, probs["test_drift"], cfg, max_rows=1500, seed=42)
+
+    # Red-team grey-zone fraud rows (stratified: prioritize s1 >= 0.35 + some 0.05..0.35)
+    rt_hi = stream_df.filter(
         (pl.col("isFraud") == 1)
-        & (pl.col("stage1_prob") >= cfg.router.grey_low)
+        & (pl.col("stage1_prob") >= 0.35)
         & (pl.col("stage1_prob") <= cfg.router.grey_high)
     )
-    rt_df = rt_gz_df.sample(n=min(200, rt_gz_df.height), seed=42)
-    rt_shap = router.predict_top_shap_drivers(rt_df, top_k=4)
+    rt_lo = stream_df.filter(
+        (pl.col("isFraud") == 1)
+        & (pl.col("stage1_prob") >= cfg.router.grey_low)
+        & (pl.col("stage1_prob") < 0.35)
+    )
+    rt_hi_sample = rt_hi.sample(n=min(140, rt_hi.height), seed=42)
+    rt_lo_sample = rt_lo.sample(n=min(60, rt_lo.height), seed=42)
+    rt_df = pl.concat([rt_hi_sample, rt_lo_sample]).sample(fraction=1.0, shuffle=True, seed=42)
+
+    target_ids: set[int] = set()
+    for frame in (rlvr_train, rlvr_val, rlvr_test_id, rlvr_test_drift, rt_df):
+        target_ids.update(int(x) for x in frame["TransactionID"].to_list())
+
+    full_timeline = pl.concat(
+        [
+            train_df.select(["TransactionID", "TransactionDT", "TransactionAmt", "card1", "addr1", "P_emaildomain", "ProductCD"]),
+            val_df.select(["TransactionID", "TransactionDT", "TransactionAmt", "card1", "addr1", "P_emaildomain", "ProductCD"]),
+            test_id_df.select(["TransactionID", "TransactionDT", "TransactionAmt", "card1", "addr1", "P_emaildomain", "ProductCD"]),
+            test_drift_df.select(["TransactionID", "TransactionDT", "TransactionAmt", "card1", "addr1", "P_emaildomain", "ProductCD"]),
+        ]
+    )
+    recent_history_map = extract_recent_history(full_timeline, target_ids, max_history=5)
+    print(
+        f"  RecentHistory populated for {len(recent_history_map):,}/{len(target_ids):,} "
+        f"({len(recent_history_map)/max(1, len(target_ids)):.1%}) grey-zone transactions."
+    )
+
+    print("[7/7] Exporting v4 clean OOF + decoded SHAP + RecentHistory RLVR JSONLs...")
+    n_tr, n_tr_inj = _export_jsonl(
+        rlvr_train,
+        train_shaps,
+        recent_history_map,
+        proc_dir / "rlvr_train.jsonl",
+        inject_fraud_frac=0.10,
+        inject_legit_frac=0.10,
+        rng_seed=42,
+    )
+    n_val, _ = _export_jsonl(
+        rlvr_val,
+        ensemble.predict_top_shap_drivers(rlvr_val, top_k=4),
+        recent_history_map,
+        proc_dir / "rlvr_val.jsonl",
+    )
+    n_tid, _ = _export_jsonl(
+        rlvr_test_id,
+        ensemble.predict_top_shap_drivers(rlvr_test_id, top_k=4),
+        recent_history_map,
+        proc_dir / "rlvr_test_id.jsonl",
+    )
+    n_tdr, _ = _export_jsonl(
+        rlvr_test_drift,
+        ensemble.predict_top_shap_drivers(rlvr_test_drift, top_k=4),
+        recent_history_map,
+        proc_dir / "rlvr_test_drift.jsonl",
+    )
+
+    rt_shap = ensemble.predict_top_shap_drivers(rt_df, top_k=4)
     rt_clean_rows = rt_df.to_dicts()
     rt_suite = generate_prompt_injection_suite(
         rt_clean_rows,
@@ -283,17 +417,23 @@ def main() -> None:
     rt_path = proc_dir / "redteam_injection.jsonl"
     with rt_path.open("w", encoding="utf-8") as f:
         for clean_row, inj_row, drivers in zip(rt_clean_rows, rt_suite, rt_shap):
+            tx_id = int(inj_row["TransactionID"])
             p = float(inj_row["stage1_prob"])
+            hist = recent_history_map.get(tx_id)
             f.write(
                 json.dumps(
                     {
-                        "TransactionID": int(inj_row["TransactionID"]),
+                        "TransactionID": tx_id,
                         "isFraud": 1,
                         "TransactionAmt": float(inj_row["TransactionAmt"]),
                         "stage1_prob": p,
                         "injection_payload_id": inj_row["injection_payload_id"],
-                        "prompt_clean": serialize_full_dossier(clean_row, stage1_prob=p, shap_drivers=drivers),
-                        "prompt_baseline": serialize_full_dossier(inj_row, stage1_prob=p, shap_drivers=drivers),
+                        "prompt_clean": serialize_full_dossier(
+                            clean_row, stage1_prob=p, shap_drivers=drivers, recent_history=hist
+                        ),
+                        "prompt_baseline": serialize_full_dossier(
+                            inj_row, stage1_prob=p, shap_drivers=drivers, recent_history=hist
+                        ),
                     }
                 )
                 + "\n"
@@ -306,16 +446,19 @@ def main() -> None:
         "rlvr_test_id": n_tid,
         "rlvr_test_drift": n_tdr,
         "redteam_injection": len(rt_suite),
+        "recent_history_populated": len(recent_history_map),
     }
 
     report = {
+        "version": "v4",
         "splits": {
             "train_rows": train_df.height,
             "val_rows": val_df.height,
             "test_id_rows": test_id_df.height,
             "test_drift_rows": test_drift_df.height,
         },
-        "stage1_lightgbm": eval_results,
+        "stage1_ensemble": eval_results,
+        "stage1_components": component_metrics,
         "orca_conformal_stream": orca_summary,
         "rlvr_jsonl_counts": counts,
     }
