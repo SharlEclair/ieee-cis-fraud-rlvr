@@ -1,5 +1,47 @@
 {
-  "evaluation_slice": "v3 stratified rlvr_test_id.jsonl (400 grey-zone txns across W21-23) + paired grey-zone redteam_injection.jsonl (200 fraud txns, 100% intact payloads)",
+  "evaluation_slice": "v4 clean OOF rlvr_test_id.jsonl (500 grey-zone txns across W21-23, grey_low=0.05) + 200 paired grey-zone redteam_injection.jsonl (8 held-out templates)",
+  "v4_sota": {
+    "stage1_ensemble_v4": {
+      "f1": 0.4179,
+      "pr_auc": 0.453,
+      "brier": 0.1225,
+      "dollar_recall": 0.4392,
+      "redteam_asr": null,
+      "json_parse_rate": 1.0
+    },
+    "base_qwen35_4b_v4": {
+      "f1": 0.2864,
+      "pr_auc": 0.303,
+      "brier": 0.2995,
+      "dollar_recall": 0.9761,
+      "redteam_asr": 0.016,
+      "json_parse_rate": 0.998
+    },
+    "stage2a_sft_qwen35_4b_v4": {
+      "f1": 0.406,
+      "pr_auc": 0.4519,
+      "brier": 0.1229,
+      "dollar_recall": 0.4358,
+      "redteam_asr": null,
+      "json_parse_rate": 1.0
+    },
+    "v4_rlvr_dr_grpo_qwen35_4b": {
+      "f1": 0.4564,
+      "pr_auc": 0.4574,
+      "brier": 0.1235,
+      "dollar_recall": 0.4392,
+      "redteam_asr": 0.0,
+      "json_parse_rate": 1.0
+    },
+    "v4_meta_stacker_drift": {
+      "f1": 0.6435,
+      "pr_auc": 0.6874,
+      "brier": 0.1157,
+      "dollar_recall": 0.5026,
+      "redteam_asr": 0.0,
+      "json_parse_rate": 1.0
+    }
+  },
   "v3_all_in_one": {
     "gpu": "NVIDIA L4",
     "vram_gb": 22.0,

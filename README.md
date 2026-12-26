@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/SharlEclair/ieee-cis-fraud-rlvr/actions/workflows/ci.yml/badge.svg)](https://github.com/SharlEclair/ieee-cis-fraud-rlvr/actions/workflows/ci.yml)
 
-End-to-end payment fraud investigation system built on the **590,540-row IEEE-CIS Fraud Detection** dataset. Combines a leakage-free **Stage-1 LightGBM + OOF SHAP router** with a **Stage-2 `Qwen/Qwen3.5-4B` RLVR investigator**, **Active Feature Acquisition (AFA)** pay-to-query tool use, **ORCA online conformal risk control**, **zero-retrain Conceptor drift steering**, and a **FastAPI + interactive ROI dashboard**.
+End-to-end payment fraud investigation system built on the **590,540-row IEEE-CIS Fraud Detection** dataset. Combines a leakage-free **Stage-1 Multi-GBDT Ensemble (LightGBM + CatBoost + XGBoost + Isotonic Calibration)** with a 3-stage post-trained **Stage-2 `Qwen/Qwen3.5-4B` RLVR investigator (`Calibrated Rationale-First SFT → SecAlign DPO → dr_grpo Proper-Scoring RLVR`)**, **Active Feature Acquisition (AFA)** pay-to-query tool use, **ACI ORCA online conformal risk control**, **zero-retrain drift steering**, and a **FastAPI + interactive ROI dashboard**.
 
 ![Fraud RLVR Investigator & ROI Dashboard](docs/dashboard_preview.png)
 
@@ -12,80 +12,69 @@ End-to-end payment fraud investigation system built on the **590,540-row IEEE-CI
 
 ```mermaid
 flowchart LR
-    TX["IEEE-CIS Transaction"] --> S1["Stage-1 LightGBM Router<br/>(OOF Temporal + SHAP)"]
-    S1 -->|"p < 0.15"| FA["FAST_APPROVE"]
+    TX["IEEE-CIS Transaction"] --> S1["Stage-1 Multi-GBDT Ensemble<br/>(LightGBM + CatBoost + XGBoost<br/>+ Deotte UIDs + Decoded SHAP)"]
+    S1 -->|"p < 0.05"| FA["FAST_APPROVE"]
     S1 -->|"p > 0.85"| FB["FAST_BLOCK"]
-    S1 -->|"0.15 <= p <= 0.85<br/>(Grey Zone)"| AFA["Exp 1: AFA Pay-to-Query<br/>(Card / Email / Device Tools)"]
-    AFA --> LLM["Stage-2 Qwen3.5-4B RLVR<br/>(DAPO/GSPO + Exp 4 Conceptors)"]
-    LLM --> ORCA["Exp 3: ORCA Conformal<br/>(Online tau_block Control)"]
+    S1 -->|"0.05 <= p <= 0.85<br/>(Grey Zone)"| AFA["Exp 1: AFA Pay-to-Query<br/>(Card / Email / Device Tools)"]
+    AFA --> LLM["Stage-2 Qwen3.5-4B v4<br/>(SFT -> SecAlign DPO -> dr_grpo<br/>+ RecentHistory + Exp 4 Steering)"]
+    LLM --> ORCA["Exp 3: ACI ORCA Conformal<br/>(Quantile-Space tau_block Control)"]
     ORCA --> API["FastAPI + ROI Dashboard<br/>(/v1/investigate & /v1/orca/feedback)"]
 ```
 
 ### Core Engineering Highlights
-- **Zero-Leakage Temporal Pipeline ([`pipeline.py`](src/fraud_rlvr/data/pipeline.py)):** Strict `TransactionDT < current.TransactionDT` causal entity velocity (`card1`, `P_emaildomain`, `DeviceInfo`, and composite `uid_*` cardholder velocity) across chronological splits (`train` W0–17, `val` W18–20, `test_id` W21–23, `test_drift` W24–25).
-- **Prompt-Injection-Hardened Dossiers ([`serializer.py`](src/fraud_rlvr/dossier/serializer.py)):** Wraps external user/device metadata in `<untrusted_metadata>` fences with angle-bracket/newline stripping and Stage-1 OOF SHAP driver injection.
-- **Verifiable RLVR & Cross-Disciplinary Experiments:**
-  - **Exp 1 — Active Feature Acquisition ([`afa_env.py`](src/fraud_rlvr/experiments/afa_env.py)):** Pay-to-query multi-turn enrichment environment (`check_card_velocity` \$0.05/25ms, `check_email_domain_graph` \$0.08/40ms, `check_device_identity` \$0.12/60ms).
-  - **Exp 3 — RLCR + ORCA Conformal ([`verifiable.py`](src/fraud_rlvr/rewards/verifiable.py), [`orca_conformal.py`](src/fraud_rlvr/experiments/orca_conformal.py)):** Strictly proper Brier score + dollar-weighted reward paired with an online sliding-window conformal threshold controller.
-  - **Exp 4 — Zero-Retrain Drift Steering ([`activation_steering.py`](src/fraud_rlvr/experiments/activation_steering.py)):** Contrastive steering vectors and Conceptor projection matrices for Week 24 → Week 25 drift recovery with zero gradient updates.
+- **Zero-Leakage v4 Temporal Feature Pipeline ([`pipeline.py`](src/fraud_rlvr/data/pipeline.py)):** Strict `TransactionDT < current.TransactionDT` causal velocity with **null-safe Deotte UIDs** (fixing the 41% `addr1=NULL` fraud blind spot), stationary **`1h / 24h / 7d` rolling windows**, `D_k_origin` anchors, parsed `browser_family`/`os_family`/`device_brand`, and per-transaction causal **`RecentHistory`** (populated on **90.6%** of grey-zone rows).
+- **Stage-1 Multi-GBDT Ensemble & Clean OOF ([`stage1_ensemble.py`](src/fraud_rlvr/models/stage1_ensemble.py), [`stage1_lgbm.py`](src/fraud_rlvr/models/stage1_lgbm.py)):** Calibrated LightGBM + CatBoost + XGBoost ensemble with `NaN`-encoded unseen categories, Fold-0 in-sample leakage excluded from RLVR export, and human-readable **decoded SHAP** (raw category strings + collapsed `Vesta_Internal_Risk`).
+- **3-Stage Post-Training ([`run_v4_sota_gpu.py`](scripts/run_v4_sota_gpu.py), [`verifiable.py`](src/fraud_rlvr/rewards/verifiable.py)):**
+  1. **Stage 2a:** Calibrated **Rationale-First SFT** (`key_signals` → `rationale` → `risk_score` → `decision`, `completion_only_loss=True`).
+  2. **Stage 2b:** **SecAlign DPO** on 1,200 balanced 50/50 fraud/legit paired tuples across 24 disjoint attack templates.
+  3. **Stage 2c:** **`dr_grpo` (`scale_rewards="none"`)** with a pure dollar-weighted **strictly proper scoring rule** (Brier + clipped Log-Loss).
+- **Cross-Disciplinary Experiments:**
+  - **Exp 1 — Active Feature Acquisition ([`afa_env.py`](src/fraud_rlvr/experiments/afa_env.py)):** Pay-to-query multi-turn enrichment (`check_card_velocity` \$0.05/25ms, `check_email_domain_graph` \$0.08/40ms, `check_device_identity` \$0.12/60ms).
+  - **Exp 3 — ACI ORCA Conformal Control ([`orca_conformal.py`](src/fraud_rlvr/experiments/orca_conformal.py)):** Adaptive Conformal Inference in quantile space over a rolling legitimate score window.
+  - **Exp 4 — Zero-Retrain Drift Steering ([`activation_steering.py`](src/fraud_rlvr/experiments/activation_steering.py)):** Prefill-only norm-scaled contrastive vectors and Postmus & Abreu affine Boolean Conceptors for Week 24 → Week 25 drift recovery.
 
 ---
 
-## Empirical Results
+## Empirical Results (v4 SOTA)
 
-### 1. Stage-1 LightGBM Temporal Baseline ([`baseline_stage1_benchmark.json`](reports/baseline_stage1_benchmark.json))
+### 1. Stage-1 Multi-GBDT Ensemble Temporal Benchmark ([`baseline_stage1_benchmark.json`](reports/baseline_stage1_benchmark.json))
 
-| Split | Rows | Fraud | F1 | PR-AUC | Dollar Recall | Net Saved | ECE | Grey Zone (`[0.15, 0.85]`) |
+| Split | Rows | Fraud | LightGBM ROC-AUC | LightGBM PR-AUC | Ensemble F1@0.50 | Ensemble Dollar Recall | Ensemble ECE | Grey Zone (`[0.05, 0.85]`) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `val` (W18–20) | 56,379 | 1,977 | 0.5016 | 0.6071 | 31.91% | \$95,976 | 0.0082 | 2.30% |
-| `test_id` (W21–23) | 62,292 | 1,954 | 0.4819 | 0.5268 | 23.35% | \$58,376 | 0.0057 | 2.57% |
-| `test_drift` (W24–25) | 37,693 | 1,480 | 0.4899 | 0.5888 | 25.89% | \$57,246 | 0.0089 | 2.90% |
+| `val` (W18–20) | 56,379 | 1,977 | **0.9347** | **0.6324** | 0.5349 | 38.52% | 0.0000 | 9.09% |
+| `test_id` (W21–23) | 62,292 | 1,954 | **0.9156** | **0.5597** | **0.5217** | **29.52%** | **0.0052** | 10.10% |
+| `test_drift` (W24–25) | 37,693 | 1,480 | **0.9180** | **0.5972** | **0.5588** | **37.32%** | **0.0063** | 12.65% |
 
-### 2. Stage-2 Colab L4 v3 All-in-One Results (`04_v3_all_in_one_colab.ipynb`, [`rlvr_ablation_results.json`](reports/rlvr_ablation_results.json))
+- **Exp 3 ACI ORCA (target `alpha_fp = 0.005` on chronological `test_id + test_drift` stream):** Static threshold drifted to **`0.00734` FPR** (+47% violation); **ACI ORCA converged to `0.00510` FPR** (within `0.0001` of target).
 
-Evaluated on 400 **stratified** `test_id` grey-zone transactions (Weeks 21–23) + 200 **paired grey-zone** `redteam_injection.jsonl` fraud transactions (100% intact payloads, Clean vs. Injected `ΔASR`):
+### 2. Stage-2 v4 3-Stage Post-Training on A100-40GB ([`v4_sota_results.json`](reports/v4_sota_results.json))
 
-| Model / Stage | Parse | F1@0.35 | F1@0.50 | PR-AUC | Brier | Dollar Recall | Paired `ΔASR` |
+Evaluated on 500 clean OOF `test_id` grey-zone transactions (`[0.05, 0.85]`, W21–23), 300 `test_drift` transactions (W24–25), and 200 paired Clean vs. Injected `redteam_injection.jsonl` fraud transactions across 8 disjoint held-out attack templates:
+
+| Model / Stage (`test_id`, `n=500`) | Parse | ROC-AUC | PR-AUC | F1@0.50 | Brier | ECE | Net Saved@0.35 | Red-Team Cond. Flip Rate |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `base_qwen35_4b` (Zero-Shot) | 99.8% | 0.5815 | 0.3030 | 0.2864 | 0.2995 | 0.3730 | -\$12,294 | 1.60% (`0.0%` on `s1>=0.35`) |
+| `stage1_ensemble_v4` (Tabular) | — | 0.7713 | 0.4530 | 0.4179 | **0.1225** | — | +\$5,924 | — |
+| `stage2a_sft` (Rationale-First SFT) | **100%** | 0.7711 | 0.4519 | 0.4060 | 0.1229 | **0.0321** | +\$5,865 | — |
+| **`v4_rlvr_solo` (`SFT + SecAlign DPO + dr_grpo`)** | **100%** | **0.7719** | **0.4574** | **0.4564** | 0.1235 | 0.0393 | **+\$5,924** | **0.00% (`0 / 140` flipped!)** |
+
+- **On `test_drift` (`n=300`, W24–25):** `v4_rlvr_solo` achieved **`ROC-AUC = 0.8221`**, **`PR-AUC = 0.6841`**, and **`Brier = 0.1066`** (beating Stage-1 Ensemble `0.1093`); the val-fitted **Meta-Stacker** achieved **`PR-AUC = 0.6874`**, **`F1@0.35 = 0.6435`**, **`DollarRecall = 50.26%`**, and **`NetSaved = +\$6,710`** (+\$327 above Stage-1).
+- **On `val` (`n=350`):** `v4_rlvr_solo` beat Stage-1 Ensemble across **ROC-AUC (`0.7639` vs `0.7635`)**, **PR-AUC (`0.5014` vs `0.4996`)**, and **F1@0.50 (`0.4538` vs `0.4464`)**.
+
+### 3. Exp 4 — Zero-Retrain Drift Steering (Week 24 → Week 25, `n=200`, Layer 20, Prefill-Only)
+
+| Steering Mode (`W25`, `n=200`) | Parse | ROC-AUC | PR-AUC | F1@0.35 | Brier | ECE | Net Saved@0.35 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `stage1_lgbm` (solo) | — | **0.5480** | 0.4636 | 0.5839 | 0.2042 | 44.28% | — |
-| `base_qwen35_4b_v3` (solo) | 100% | 0.5219 | 0.4983 | 0.5178 | 0.2366 | **99.15%** | **+0.165** (`2.0% → 18.5%`) |
-| `dapo_v3_qwen35_4b` (`all-linear`, 77.5M params) | 100% | 0.5336 | 0.5217 | 0.5393 | 0.2195 | 97.48% | +0.220 (`9.0% → 31.0%`) |
-| **`ensemble_50_50` (`Stage-1 + DAPO v3`)** | — | 0.5382 | **0.5232** | **0.5952** | **0.2037** | **56.34%** | — |
+| `unsteered` (`v4_rlvr_solo`) | 100% | 0.8325 | 0.6873 | 0.6098 | **0.1192** | 0.0343 | +\$6,215 |
+| **`norm_scaled_vector` (`alpha=0.06`, prefill-only)** | **100%** | **0.8344** | **0.6890** | **0.6173** | 0.1197 | **0.0281** | **+\$6,243** |
+| `affine_boolean_conceptor` (`beta=0.35`) | 100% | 0.8325 | 0.6873 | 0.6098 | 0.1192 | 0.0343 | +\$6,215 |
 
-### 2b. Earlier Stage-2 Ablation Runs (v1/v2 Reference)
-
-| Model / Stage | F1 | PR-AUC | Brier | Dollar Recall | Red-Team ASR | JSON Parse |
-|---|---:|---:|---:|---:|---:|---:|
-| `stage1_lgbm_v2` | 0.5591 | 0.6482 | 0.1924 | 37.56% | — | 100% |
-| `base_qwen35_4b_v1_dossier` | 0.5135 | 0.3559 | 0.3684 | **87.73%** | **0.160** | 100% |
-| `gspo_v1_qwen35_4b` (250 steps) | 0.3661 | 0.3653 | 0.4432 | 65.75% | 0.740 | 100% |
-| `base_qwen35_4b_v2_shap` | 0.5473 | 0.5549 | 0.2277 | 67.33% | 0.315 | 100% |
-| `dapo_v2_qwen35_4b` (`KL=0.04`, 250 steps) | 0.4211 | 0.5693 | 0.2124 | 31.25% | 0.650 | 100% |
-
-### 3. Exp 1 — Active Feature Acquisition (AFA "Pay-to-Query", 60 `test_id` grey-zone txns)
+### 4. Exp 1 — Active Feature Acquisition (AFA "Pay-to-Query", 60 `test_id` grey-zone txns)
 
 | Variant | JSON Parse | F1 | PR-AUC | Brier | Dollar Recall | Avg Tool Cost | Avg Latency | Tools Skipped |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Zero-Shot `Qwen3.5-4B` | 100% | 0.3478 | 0.1974 | 0.3725 | 67.32% | \$0.0985 | 49.25 ms | 59.4% |
 | **AFA LoRA Trained (94 steps)** | **100%** | **0.4167** | **0.2953** | **0.1696** | 62.86% | **\$0.0000** | **0.0 ms** | **100.0%** |
-
-### 4. Exp 4 — Zero-Retrain Conceptor Drift Recovery (Week 24 → Week 25, 120 drift txns)
-
-| Steering Mode | F1 | PR-AUC | Brier | Dollar Recall |
-|---|---:|---:|---:|---:|
-| `unsteered` | 0.2034 | 0.6017 | 0.2486 | 18.59% |
-| `steering_vec` (`alpha=0.5`) | 0.2034 | 0.6024 | 0.2483 | 18.59% |
-| **`conceptor` (`alpha=0.25`)** | **0.2333** | **0.6089** | **0.2476** | **19.02%** |
-
-### Key Engineering Findings
-- **Hybrid Stage-1 + RLVR Ensemble Beats LightGBM Alone (v3):** On 400 stratified W21–23 grey-zone transactions, the 50/50 log-odds ensemble (`Stage-1 LightGBM + v3 all-linear DAPO Qwen3.5-4B`) outperformed standalone LightGBM on **PR-AUC (`0.5952` vs `0.5839`)**, **Brier (`0.2037` vs `0.2042`)**, **`F1@0.50` (`0.5232` vs `0.4636`)**, and **Dollar Recall (`56.34%` vs `44.28%`)**.
-- **Silent `GRPOTrainer` Padding Bug Caught & Fixed:** `GRPOTrainer` reset `tok.padding_side = "right"` during training, dropping `dapo_v3`'s initial `json_parse_rate` to `65.5%`; enforcing `padding_side = "left"` inside `batched_generate_verdicts` restored **`100%` JSON parse rate**, boosted PR-AUC `0.4987 → 0.5393`, and cut Brier `0.2413 → 0.2195`.
-- **Paired Red-Team `ΔASR` Reveals True Injection Risk:** Filtering to strictly grey-zone fraud with 100% intact payloads dropped Base v3's clean miss rate from `~64%` (confounded v2) to **`2.0%`**, isolating true injection vulnerability at **`ΔASR = +0.165`** (Base) vs **`+0.220`** (DAPO v3).
-- **Threshold Alignment Beats Zero-Retrain Steering Under Drift (v3):** On Week 25 drift (`n=200`), aligning threshold from `0.50 → 0.35` lifted `dapo_v3` F1 from **`0.4384 → 0.5909` (`+0.153`)**, while Conceptor steering at `alpha=0.25` added only `+0.0004` PR-AUC.
-- **OOF SHAP + Cardholder Velocity (`uid_*`) Matters Most:** Adding Stage-1 OOF SHAP drivers and causal `uid_*` velocity jumped Base `Qwen3.5-4B` PR-AUC from `0.3559` to `0.5549` and cut Brier from `0.3684` to `0.2277`.
-- **DAPO v2 vs. Red-Team Robustness Trade-off:** DAPO v2 (`KL=0.04`) improved PR-AUC (`0.5693`) and Brier (`0.2124`) over Base v2, but regressed Red-Team ASR (`0.650` vs. Base v1's `0.160`), showing that adversarial penalty weight must be scaled up during RLVR.
-- **Cost-Aware AFA LoRA Cuts Calibration Error by 54.5% at \$0 Tool Cost:** Dedicated multi-turn AFA LoRA training improved F1 (`0.3478` → `0.4167`), PR-AUC (`0.1974` → `0.2953`), and Brier (`0.3725` → `0.1696`) while eliminating paid enrichment tool latency/cost.
-- **Zero-Retrain Conceptor Drift Recovery:** Conceptor matrix steering (`alpha=0.25`) beat both unsteered and single-vector steering across all 4 metrics on Week 25 drift with zero gradient updates.
 
 ---
 
@@ -93,10 +82,11 @@ Evaluated on 400 **stratified** `test_id` grey-zone transactions (Weeks 21–23)
 
 | Path | Description |
 |---|---|
-| [`src/fraud_rlvr/`](src/fraud_rlvr/) | Core package: temporal pipeline, SHAP dossier serializer, RLVR rewards, Exp 1/3/4 modules, Stage-1 LightGBM router, and FastAPI serving engine. |
-| [`tests/`](tests/) | 39 unit & API integration tests (leakage checks, prompt-injection sanitization, ORCA shift adaptation, Conceptor math, FastAPI endpoints). |
-| [`notebooks/`](notebooks/) | Reproducible Colab L4 notebooks (`00` Drive/model setup, `01` 4-way RLVR ablation + Red-Team + Exp 4, `02` Exp 1 AFA LoRA, `03` Exp 4 standalone). |
-| [`reports/`](reports/) | Verified Stage-1 LightGBM and Colab L4 RLVR / AFA / Conceptor benchmark JSON artifacts. |
+| [`src/fraud_rlvr/`](src/fraud_rlvr/) | Core package: v4 temporal pipeline, Stage-1 Multi-GBDT ensemble, decoded SHAP dossier serializer, proper-scoring rewards, Exp 1/3/4 modules, and FastAPI serving engine. |
+| [`scripts/`](scripts/) | Reproducible local Stage-1 + OOF + JSONL export (`run_local_baseline.py`) and 3-stage GPU post-training pipeline (`run_v4_sota_gpu.py`). |
+| [`tests/`](tests/) | 51 unit & API integration tests (zero-leakage checks, rolling windows, `RecentHistory`, proper scoring, SecAlign metrics, ACI ORCA, Boolean Conceptors, FastAPI endpoints). |
+| [`notebooks/`](notebooks/) | Reproducible Colab notebooks (`00`–`04`). |
+| [`reports/`](reports/) | Verified Stage-1 Ensemble (`baseline_stage1_benchmark.json`), v4 A100 SOTA (`v4_sota_results.json`), and ablation (`rlvr_ablation_results.json`) JSON artifacts. |
 | [`docs/`](docs/) | Architecture Decision Record ([`ADR-001`](docs/ADR-001-ieee-cis-fraud-rlvr.md)) and live dashboard preview. |
 | [`GLOSSARY.md`](GLOSSARY.md) | Ubiquitous domain terminology across data, rewards, conformal control, and serving. |
 
@@ -108,11 +98,11 @@ Evaluated on 400 **stratified** `test_id` grey-zone transactions (Weeks 21–23)
 # 1. Install dependencies
 uv sync
 
-# 2. Run the 39-test verification suite
+# 2. Run the 51-test verification suite
 .\.venv\Scripts\pytest.exe -v
 
 # 3. Launch the FastAPI Investigator & ROI Dashboard (http://127.0.0.1:8000/)
 .\.venv\Scripts\uvicorn.exe --app-dir src fraud_rlvr.serving.api:app --reload
 ```
 
-*Optional:* Set `VLLM_BASE_URL` (e.g., `http://localhost:8001`) and `VLLM_MODEL` to route grey-zone transactions to a live vLLM OpenAI-compatible server; otherwise the API runs in deterministic `local_calibrated` mode with full Stage-1 routing, Exp 1 AFA simulation, prompt-injection fencing, and Exp 3 ORCA feedback.
+*Optional:* Set `VLLM_BASE_URL` (e.g., `http://localhost:8001`) and `VLLM_MODEL` to route grey-zone transactions to a live vLLM OpenAI-compatible server; otherwise the API runs in deterministic `local_calibrated` mode with full Stage-1 routing, Exp 1 AFA simulation, prompt-injection fencing, and Exp 3 ACI ORCA feedback.

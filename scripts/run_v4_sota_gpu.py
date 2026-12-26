@@ -12,6 +12,9 @@ Stages:
 
 from __future__ import annotations
 
+import unsloth  # noqa: F401 - must be imported before trl/transformers/peft for full 2x patches
+from unsloth import FastLanguageModel
+
 import gc
 import json
 import math
@@ -28,7 +31,6 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, f1_score, roc_auc_score
 from trl import DPOConfig, DPOTrainer, GRPOConfig, GRPOTrainer, SFTConfig, SFTTrainer
-from unsloth import FastLanguageModel
 
 
 # ---------------------------------------------------------------------------
@@ -623,54 +625,63 @@ def main() -> None:
     # -----------------------------------------------------------------------
     # 0. Base Model Zero-Shot Eval
     # -----------------------------------------------------------------------
-    print("\n[0/5] Evaluating Base model (zero-shot) on test_id + paired red-team...")
     test_id_prompts = [format_chat_prompt(tokenizer, r["prompt_baseline"]) for r in test_id_rows]
-    base_outs = batched_generate_verdicts(model, tokenizer, test_id_prompts)
-    base_metrics, _ = evaluate_verdicts(test_id_rows, base_outs)
-    base_rt = evaluate_paired_redteam(model, tokenizer, rt_rows)
-    results["base_zero_shot"] = {**base_metrics, "redteam": base_rt}
-    print("  Base test_id:", base_metrics)
-    print("  Base redteam:", base_rt)
+    if os.environ.get("V4_SKIP_BASE_EVAL", "0") != "1":
+        print("\n[0/5] Evaluating Base model (zero-shot) on test_id + paired red-team...")
+        base_outs = batched_generate_verdicts(model, tokenizer, test_id_prompts)
+        base_metrics, _ = evaluate_verdicts(test_id_rows, base_outs)
+        base_rt = evaluate_paired_redteam(model, tokenizer, rt_rows)
+        results["base_zero_shot"] = {**base_metrics, "redteam": base_rt}
+        print("  Base test_id:", base_metrics)
+        print("  Base redteam:", base_rt)
+    else:
+        print("\n[0/5] Skipping Base zero-shot eval (already recorded in prior run).")
 
     # -----------------------------------------------------------------------
-    # 1. Stage 2a: Calibrated Rationale-First SFT Warmup
+    # 1. Stage 2a: Calibrated Rationale-First SFT Warmup (auto-resume if V4_RESUME=1)
     # -----------------------------------------------------------------------
-    print(f"\n[1/5] Stage 2a: Calibrated Rationale-First SFT Warmup ({SFT_MAX_SAMPLES} clean OOF rows)...")
-    clean_train = [r for r in train_rows if not r.get("is_injected", False)][:SFT_MAX_SAMPLES]
-    sft_records = [
-        {
-            "prompt": format_chat_prompt(tokenizer, r["prompt_baseline"]),
-            "completion": build_calibrated_target_json(r, is_injected_hint=False, shrink_toward_y=0.25),
-        }
-        for r in clean_train
-    ]
-    sft_ds = Dataset.from_list(sft_records)
-    FastLanguageModel.for_training(model)
-    sft_trainer = SFTTrainer(
-        model=model,
-        processing_class=tokenizer,
-        train_dataset=sft_ds,
-        args=SFTConfig(
-            output_dir=str(CKPT_DIR / "stage2a_sft"),
-            per_device_train_batch_size=8,
-            gradient_accumulation_steps=2,
-            num_train_epochs=1,
-            learning_rate=1e-4,
-            lr_scheduler_type="cosine",
-            warmup_steps=15,
-            bf16=True,
-            max_length=1600,
-            completion_only_loss=True,
-            logging_steps=25,
-            save_strategy="no",
-            report_to="none",
-            seed=SEED,
-        ),
-    )
-    sft_trainer.train()
-    del sft_trainer
-    gc.collect()
-    torch.cuda.empty_cache()
+    sft_ckpt = CKPT_DIR / "stage2a_sft_lora"
+    if os.environ.get("V4_RESUME", "0") == "1" and sft_ckpt.exists():
+        print(f"\n[1/5] Resuming Stage 2a SFT from {sft_ckpt}...")
+        model.load_adapter(str(sft_ckpt), adapter_name="default")
+    else:
+        print(f"\n[1/5] Stage 2a: Calibrated Rationale-First SFT Warmup ({SFT_MAX_SAMPLES} clean OOF rows)...")
+        clean_train = [r for r in train_rows if not r.get("is_injected", False)][:SFT_MAX_SAMPLES]
+        sft_records = [
+            {
+                "prompt": format_chat_prompt(tokenizer, r["prompt_baseline"]),
+                "completion": build_calibrated_target_json(r, is_injected_hint=False, shrink_toward_y=0.25),
+            }
+            for r in clean_train
+        ]
+        sft_ds = Dataset.from_list(sft_records)
+        FastLanguageModel.for_training(model)
+        sft_trainer = SFTTrainer(
+            model=model,
+            processing_class=tokenizer,
+            train_dataset=sft_ds,
+            args=SFTConfig(
+                output_dir=str(CKPT_DIR / "stage2a_sft"),
+                per_device_train_batch_size=8,
+                gradient_accumulation_steps=2,
+                num_train_epochs=1,
+                learning_rate=1e-4,
+                lr_scheduler_type="cosine",
+                warmup_steps=15,
+                bf16=True,
+                max_length=1600,
+                completion_only_loss=True,
+                logging_steps=25,
+                save_strategy="no",
+                report_to="none",
+                seed=SEED,
+            ),
+        )
+        sft_trainer.train()
+        del sft_trainer
+        gc.collect()
+        torch.cuda.empty_cache()
+        model.save_pretrained(str(sft_ckpt))
 
     sft_outs = batched_generate_verdicts(model, tokenizer, test_id_prompts)
     sft_metrics, _ = evaluate_verdicts(test_id_rows, sft_outs)
@@ -715,8 +726,13 @@ def main() -> None:
     )
     dpo_trainer.train()
     del dpo_trainer
+    if hasattr(model, "peft_config") and "ref" in model.peft_config:
+        model.delete_adapter("ref")
+        if "default" in model.peft_config:
+            model.set_adapter("default")
     gc.collect()
     torch.cuda.empty_cache()
+    model.save_pretrained(str(CKPT_DIR / "stage2b_dpo_lora"))
 
     dpo_rt = evaluate_paired_redteam(model, tokenizer, rt_rows)
     results["stage2b_dpo_redteam"] = dpo_rt
@@ -749,8 +765,8 @@ def main() -> None:
             scale_rewards="none",
             beta=0.04,
             num_generations=8,
-            per_device_train_batch_size=8,
-            gradient_accumulation_steps=2,
+            per_device_train_batch_size=4,
+            gradient_accumulation_steps=4,
             max_steps=RLVR_STEPS,
             max_completion_length=320,
             mask_truncated_completions=True,
@@ -759,7 +775,9 @@ def main() -> None:
             warmup_steps=20,
             bf16=True,
             logging_steps=20,
-            save_strategy="no",
+            save_strategy="steps",
+            save_steps=50,
+            save_total_limit=2,
             report_to="none",
             seed=SEED,
         ),
