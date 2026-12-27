@@ -77,19 +77,11 @@ $env:PYTHONPATH="src"; .\.venv\Scripts\python.exe -u scripts\run_local_baseline.
 No credentials or API keys are stored in this package. Sign into your GitHub / Google / RunPod accounts on the new laptop.
 
 - **GitHub Repository:** `https://github.com/SharlEclair/ieee-cis-fraud-rlvr` (branch `master`)
-- **Google Drive Root (`MyDrive/llm-project-lab`, folder ID `1bo2PjYWwOAw4Fu-TAzXIrFmwKtI4Apt4`):**
-  - `data/` (`1YqTtXSDCLcW88KGmcAqpeY7HRd4jdSbq`):
-    - `rlvr_train.jsonl`: `1zMr6XTwzCFIaNSt4TT6IPZPAP_uOInb5`
-    - `rlvr_val.jsonl`: `1jg7M9AG_FQNFLKzL7z-hbmzOMO6ZkX2y`
-    - `rlvr_test_id.jsonl`: `1NzLgK2OfNT40GoqavuTmfRTc8iXc-Vuo`
-    - `rlvr_test_drift.jsonl`: `1-7Z-vXZJ0BCKJSG8Ogu-KI0y0PhqtNX7`
-    - `redteam_injection.jsonl`: `1XbbVGA5ERwhcplDUoYKEj4QObETAev5c`
-  - `run_v4_sota_gpu.py`: `1yaNEWp7wIW1xQbsGSWHxHzQQhoYY_Mvu`
-  - Saved v4 LoRA Checkpoints (on Drive under `MyDrive/llm-project-lab/checkpoints/v4/`):
-    - `stage2a_sft_lora` (Calibrated Rationale-First SFT)
-    - `stage2b_dpo_lora` (SecAlign DPO, 0.0% CondFlipRate on `s1>=0.35`)
-    - `v4_final_lora` (Final `dr_grpo` 250-step checkpoint)
-  - Saved v4 Results: `MyDrive/llm-project-lab/results/v4_sota/v4_sota_results.json`
+- **Google Drive Layout (create your own folder at `MyDrive/llm-project-lab`):**
+  - `data/`: `rlvr_train.jsonl`, `rlvr_val.jsonl`, `rlvr_test_id.jsonl`, `rlvr_test_drift.jsonl`, `redteam_injection.jsonl`
+  - `scripts/`: `run_v4_sota_gpu.py`, `run_v5_sota_gpu.py`
+  - `checkpoints/v4/` & `checkpoints/v5/`: saved LoRA adapters (`stage2a_sft_lora`, `stage2b_dpo_lora`, `v4_final_lora`, `v5_final_lora`)
+  - `results/v4_sota/` & `results/v5_sota/`: evaluation JSON reports and training logs
 
 ### Running GPU Stage-2 Training (Colab or RunPod)
 ```bash
