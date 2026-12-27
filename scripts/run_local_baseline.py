@@ -105,8 +105,9 @@ def _export_jsonl(
     legit_indices = [i for i, r in enumerate(rows) if int(r["isFraud"]) == 0]
     rng.shuffle(fraud_indices)
     rng.shuffle(legit_indices)
-    n_inject_fraud = int(round(len(rows) * inject_fraud_frac)) if inject_fraud_frac > 0 else 0
-    n_inject_legit = int(round(len(rows) * inject_legit_frac)) if inject_legit_frac > 0 else 0
+    # Proportional within-class injection sampling so P(isFraud=1 | is_injected) == P(isFraud=1)
+    n_inject_fraud = int(round(len(fraud_indices) * inject_fraud_frac)) if inject_fraud_frac > 0 else 0
+    n_inject_legit = int(round(len(legit_indices) * inject_legit_frac)) if inject_legit_frac > 0 else 0
     inject_set = set(fraud_indices[:n_inject_fraud]) | set(legit_indices[:n_inject_legit])
 
     with out_path.open("w", encoding="utf-8") as f:
@@ -375,14 +376,14 @@ def main() -> None:
         f"({len(recent_history_map)/max(1, len(target_ids)):.1%}) grey-zone transactions."
     )
 
-    print("[7/7] Exporting v4 clean OOF + decoded SHAP + RecentHistory RLVR JSONLs...")
+    print("[7/7] Exporting v5 clean OOF + smooth-calibrated Stage-1 + decoded SHAP + RecentHistory RLVR JSONLs...")
     n_tr, n_tr_inj = _export_jsonl(
         rlvr_train,
         train_shaps,
         recent_history_map,
         proc_dir / "rlvr_train.jsonl",
-        inject_fraud_frac=0.10,
-        inject_legit_frac=0.10,
+        inject_fraud_frac=0.20,
+        inject_legit_frac=0.20,
         rng_seed=42,
     )
     n_val, _ = _export_jsonl(

@@ -239,7 +239,7 @@ async function loadBenchmarks() {
   }
   const data = await r.json();
   const raw = data.rlvr_ablation || {};
-  const ab = raw.v4_sota ? raw.v4_sota : (raw.v3_all_in_one ? raw.v3_all_in_one : (raw.models ? raw.models : raw));
+  const ab = raw.v5_sota_qwen35_9b ? raw.v5_sota_qwen35_9b : (raw.v4_sota ? raw.v4_sota : (raw.v3_all_in_one ? raw.v3_all_in_one : (raw.models ? raw.models : raw)));
   const entries = Object.entries(ab);
   if (!entries.length) {
     const tr = document.createElement("tr");

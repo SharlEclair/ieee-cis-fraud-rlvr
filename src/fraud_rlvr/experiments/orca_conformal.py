@@ -41,7 +41,8 @@ class OnlineConformalController:
     def _quantile_tau(self, legit_scores: np.ndarray, alpha: float) -> float:
         n = len(legit_scores)
         q_level = float(np.clip(np.ceil((n + 1) * (1.0 - alpha)) / n, 0.0, 1.0))
-        tau = float(np.quantile(legit_scores, q_level))
+        # method="higher" guarantees conservative finite-sample coverage even with tied scores
+        tau = float(np.quantile(legit_scores, q_level, method="higher"))
         return float(np.clip(tau, self.min_tau_block, self.max_tau_block))
 
     def calibrate(self, scores: np.ndarray, y_true: np.ndarray) -> float:

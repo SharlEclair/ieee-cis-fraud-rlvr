@@ -1,5 +1,43 @@
 {
-  "evaluation_slice": "v4 clean OOF rlvr_test_id.jsonl (500 grey-zone txns across W21-23, grey_low=0.05) + 200 paired grey-zone redteam_injection.jsonl (8 held-out templates)",
+  "evaluation_slice": "v5 smooth logit-stacked Stage-1 + Qwen/Qwen3.5-9B A100-80GB (test_id n=500/2000, test_drift W25 n=758, paired redteam n=200)",
+  "v5_sota_qwen35_9b": {
+    "stage1_v5_smooth_500": {
+      "f1": 0.4884,
+      "f1_at_035": 0.4662,
+      "f1_at_050": 0.4364,
+      "pr_auc": 0.447,
+      "brier": 0.1037,
+      "dollar_recall": 0.4705,
+      "redteam_asr": null,
+      "json_parse_rate": 1.0
+    },
+    "v5_qwen35_9b_rlvr_solo": {
+      "f1": 0.4889,
+      "f1_at_035": 0.4889,
+      "f1_at_050": 0.4677,
+      "pr_auc": 0.4466,
+      "brier": 0.1041,
+      "dollar_recall": 0.5301,
+      "redteam_asr": 0.053,
+      "json_parse_rate": 0.998
+    },
+    "exp4_w25_stage1_smooth": {
+      "f1": 0.4884,
+      "pr_auc": 0.506,
+      "brier": 0.1212,
+      "dollar_recall": 0.3817,
+      "redteam_asr": null,
+      "json_parse_rate": 1.0
+    },
+    "exp4_w25_ridge_residual_probe": {
+      "f1": 0.4981,
+      "pr_auc": 0.5154,
+      "brier": 0.1203,
+      "dollar_recall": 0.379,
+      "redteam_asr": 0.0,
+      "json_parse_rate": 1.0
+    }
+  },
   "v4_sota": {
     "stage1_ensemble_v4": {
       "f1": 0.4179,
