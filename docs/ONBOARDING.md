@@ -18,7 +18,7 @@ This guide gets you (or a fresh AI coding agent) from zero to running tests, ser
 
 ## 2. Quickstart (First 3 Minutes on a New Laptop)
 
-After unzipping `ieee-cis-fraud-rlvr-handoff-v4.zip` (or cloning `https://github.com/SharlEclair/ieee-cis-fraud-rlvr`):
+After unzipping `ieee-cis-fraud-rlvr-handoff-v5.zip` (or cloning `https://github.com/SharlEclair/adaptive-fraud-sentinel`):
 
 ```powershell
 # 1. Enter project directory
@@ -42,7 +42,7 @@ uv sync
 
 | Path | Included in Zip? | Purpose |
 |---|:---:|---|
-| `.git/` | Yes | Full commit history & `origin` remote (`SharlEclair/ieee-cis-fraud-rlvr`). |
+| `.git/` | Yes | Full commit history & `origin` remote (`SharlEclair/adaptive-fraud-sentinel`). |
 | `src/fraud_rlvr/` | Yes | Core Python package (pipeline, Stage-1 GBDTs, dossier serializer, RLVR rewards, red-team, Exp 1 AFA, Exp 3 ACI ORCA, Exp 4 Conceptors, FastAPI serving). |
 | `scripts/` | Yes | `run_local_baseline.py` (local Stage-1 + OOF + JSONL export) and `run_v4_sota_gpu.py` (3-stage GPU SFT → DPO → `dr_grpo` + evals + Exp 4). |
 | `tests/` | Yes | 51 automated TDD tests covering zero-leakage temporal logic, proper scoring, red-team metrics, ACI ORCA, Boolean Conceptors, Stage-1 ensemble, and FastAPI endpoints. |
@@ -76,7 +76,7 @@ $env:PYTHONPATH="src"; .\.venv\Scripts\python.exe -u scripts\run_local_baseline.
 
 No credentials or API keys are stored in this package. Sign into your GitHub / Google / RunPod accounts on the new laptop.
 
-- **GitHub Repository:** `https://github.com/SharlEclair/ieee-cis-fraud-rlvr` (branch `master`)
+- **GitHub Repository:** `https://github.com/SharlEclair/adaptive-fraud-sentinel` (branch `master`)
 - **Google Drive Layout (create your own folder at `MyDrive/llm-project-lab`):**
   - `data/`: `rlvr_train.jsonl`, `rlvr_val.jsonl`, `rlvr_test_id.jsonl`, `rlvr_test_drift.jsonl`, `redteam_injection.jsonl`
   - `scripts/`: `run_v4_sota_gpu.py`, `run_v5_sota_gpu.py`

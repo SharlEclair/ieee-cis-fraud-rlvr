@@ -1,6 +1,6 @@
-# IEEE-CIS Fraud RLVR — Hybrid Tabular-LLM Fraud Investigation Pipeline
+# Adaptive Fraud Sentinel — Hybrid Tabular-LLM Card Fraud Investigator
 
-[![CI](https://github.com/SharlEclair/ieee-cis-fraud-rlvr/actions/workflows/ci.yml/badge.svg)](https://github.com/SharlEclair/ieee-cis-fraud-rlvr/actions/workflows/ci.yml)
+[![CI](https://github.com/SharlEclair/adaptive-fraud-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/SharlEclair/adaptive-fraud-sentinel/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 End-to-end payment fraud investigation system built on the **590,540-row IEEE-CIS Fraud Detection** dataset. Combines a leakage-free **Stage-1 Multi-GBDT Ensemble (LightGBM + CatBoost + XGBoost + Isotonic Calibration)** with a 3-stage post-trained **Stage-2 `Qwen/Qwen3.5-4B` RLVR investigator (`Calibrated Rationale-First SFT → SecAlign DPO → dr_grpo Proper-Scoring RLVR`)**, **Active Feature Acquisition (AFA)** pay-to-query tool use, **ACI ORCA online conformal risk control**, **zero-retrain drift steering**, and a **FastAPI + interactive ROI dashboard**.
